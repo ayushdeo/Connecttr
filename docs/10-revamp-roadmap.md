@@ -32,12 +32,12 @@ flowchart LR
 
 ## Phase 1: Fix security and broken paths
 
-- [ ] Tenant isolation everywhere (S1, S2): one helper `scoped(query, user)` used by every lead/email/campaign query; add `org_id` to `emails`; tests where org A tries to read/write org B for every endpoint.
-- [ ] Webhook auth (S3): Postmark basic-auth URL + secret check; drop or authenticate `/intent/webhooks/engagement`.
-- [ ] Role validation with an enum, owner-only ownership transfer (S4). Fail startup in prod if `SECRET_KEY`/`API_SECRET` are defaults (S5).
-- [ ] Fix B1–B4, B7, B8, B10–B12, B14 (each is a few lines). Consistent ID handling: helper `find_lead(id, org_id)`.
-- [ ] Frontend: silent refresh on 401 (F1), real URL routing in `Shell` with the splash only once per session (F4), line-buffered NDJSON parser (F5), logout cookie flags (F3), invite-only redirect (F2).
-- [ ] Remove fake analytics numbers (F8); show real counts or "not enough data yet".
+- [x] Tenant isolation everywhere (S1, S2): `app/core/tenancy.py` (`find_lead`, `get_lead_or_404`, `find_campaign`) used by every lead/email/campaign lookup; another org's record looks exactly like a missing one (404). New `emails` rows carry `org_id`. `tests/test_tenant_isolation.py` tries org B's IDs as org A on every ID-taking endpoint.
+- [x] Webhook auth (S3): Postmark webhooks require basic auth (`POSTMARK_WEBHOOK_USER` / `POSTMARK_WEBHOOK_PASSWORD`, constant-time compare; prod refuses to start with `POSTMARK_TOKEN` set and no password). `/intent/webhooks/engagement` requires `X-API-KEY` and an `org_id`. Inbound replies must match both lead and campaign.
+- [x] Role validation (S4): roles are `owner`/`admin`/`member` only; owners invite admins or members, admins invite members; `owner` only moves by transfer. Old invites with odd roles become `member` on accept. Prod startup check for secrets (S5) landed in Phase 0.
+- [x] Fixed B1–B4, B6–B12, B14–B16 (see the status table in [09](09-issues-audit.md)). Run `python -m app.scripts.create_indexes` once against production to swap the global `leads.url` and `model_registry.model_id` indexes for per-org ones.
+- [x] Frontend: `utils/apiFetch.js` refreshes the session on 401 (one shared refresh for concurrent requests) plus a 25-minute keep-alive (F1); `Shell` follows the URL and plays the splash once per browser session (F4); line-buffered NDJSON parser that reports server errors and early disconnects (F5). F2 and F3 landed in Phase 0.
+- [x] Analytics computed from the org's own leads: found / contacted / opened / replied / bounced, per-campaign rows, leads added per day; empty states instead of mock charts (F8).
 
 **Done when:** every endpoint is covered by an isolation test, no endpoint 500s in the smoke suite, and a session survives a day.
 

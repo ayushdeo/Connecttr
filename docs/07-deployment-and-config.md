@@ -34,13 +34,14 @@
 | `HUNTER_API_KEY` | no | contact_enricher | |
 | `POSTMARK_TOKEN`, `POSTMARK_BROADCAST`, `INBOUND_DOMAIN` | yes for sending | postmark_client | Read at import; restart after changing |
 | `POSTMARK_FROM_EMAIL` | no | orgs (invites) | default `support@connecttr.com` |
+| `POSTMARK_WEBHOOK_USER`, `POSTMARK_WEBHOOK_PASSWORD` | prod with Postmark | webhooks | Basic-auth credentials Postmark must send. Put them in the webhook URLs: `https://postmark:<password>@<api>/emailhub/webhooks/postmark/inbound` (and `/events`). Prod refuses to start if `POSTMARK_TOKEN` is set and the password is missing or under 16 characters |
 | `EXPERIMENT_MODE` | no | email_hub | `production` / `research` |
 | `LEARNING_MODE`, `LEARNING_RATE`, `LEARN_MIN_EVENTS` | no | learning | |
 | `EMAILHUB_URL` | no | intent_service | default `http://localhost:8000` |
 | `RENDER` | set by Render | main | turns on HSTS |
 | `REACT_APP_API_BASE` | no | front-end config.js | Unset: `http://localhost:8000` under `npm start`, the Render URL in production builds |
 
-> **Before the next Render deploy:** set `ENV=prod` (or leave it unset), and make sure `SECRET_KEY` is at least 32 characters and `API_SECRET` is set. Otherwise the backend refuses to start. Replace `GOOGLE_AI_API_KEY` with `LLM_PROVIDER` + `LLM_API_KEY` when convenient; the old name still works.
+> **Before the next Render deploy:** set `ENV=prod` (or leave it unset), make sure `SECRET_KEY` is at least 32 characters and `API_SECRET` is set, and if Postmark is configured set `POSTMARK_WEBHOOK_PASSWORD` and add the credentials to both webhook URLs in Postmark. Otherwise the backend refuses to start (or Postmark's webhooks get 401s). Then run `python -m app.scripts.create_indexes` once. Replace `GOOGLE_AI_API_KEY` with `LLM_PROVIDER` + `LLM_API_KEY` when convenient; the old name still works.
 
 ## External accounts needed
 
