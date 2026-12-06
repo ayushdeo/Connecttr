@@ -46,13 +46,13 @@ flowchart LR
 Claude was dropped as the default for cost reasons (see [11](11-llm-providers.md)), so this phase targets any cheap OpenAI-compatible model.
 
 - [x] Structured LLM tasks (`app/services/llm/`): one Pydantic schema per task, JSON mode, one repair retry with the validation error, then `LLMOutputError` (no silent `{}`). `LLM_DRY_RUN=1` returns fixtures. `LLM_MODEL_<TASK>` picks a model per task, and token usage is counted per model. Eval set in `back-end/evals/` (10 sites, 40 snippets across two ICPs, 30 replies; smaller than planned): `python -m evals.run` reports accuracy, unusable answers, latency, tokens and cost.
-- [~] **Discovery v2**: search is behind `search_web()` (`SEARCH_PROVIDER`), and an AI judge (`services/lead_judge.py`) reads results in batches of 10 and returns person, role, company, domain, intent score, reason and a quote. Quotes not found in the result text are dropped. Still Google through Scrape.do: a search API or the model's own web search depends on decision 3 below.
+- [~] **Discovery v2**: search is behind `search_web()` (`SEARCH_PROVIDER`), and an AI judge (`services/lead_judge.py`) reads results in batches of 10 and returns person, role, company, domain, intent score, reason and a quote. Quotes not found in the result text are dropped. Search uses Serper.dev (Google results as JSON) when `SERPER_API_KEY` is set, with Scrape.do as the fallback; decision 3 settled on 2026-12-06 after the comparison in [12-search-providers.md](12-search-providers.md).
 - [x] Background jobs (`services/discovery_jobs.py`): `POST /campaigns/{id}/discover` starts a job in a thread and returns at once. Progress lives in `jobs`, results in `lead_candidates` (saved after each stage). The UI polls, can run it in the background, reconnects after a refresh, and the review modal reads saved candidates (`GET /candidates`, `POST /confirm` with `candidate_ids`). A job silent for 10 minutes reports failed (e.g. after a deploy).
 - [x] Intent scoring folded into discovery: the judge's verdict replaces the substring score; only judged-relevant leads (score ≥ 50) get email lookups. Rejected results stay visible under "Filtered out".
 - [ ] Enrichment v2: company domain now comes from the judge or the URL, MX is checked and guessed emails are flagged (Phase 1). A licensed finder + verifier waits on decision 4.
 
 **Done when:** "Find Leads" on a real site returns ≥ 20 relevant, evidence-backed leads, survives a page refresh, and the scraping proxy is optional.
-Status: surviving a refresh works (tested in the browser on a local backend). The proxy is only optional with `SEARCH_PROVIDER=fixture`, so a real alternative waits on decision 3. The ≥ 20 leads check needs an LLM key and a live search run.
+Status: surviving a refresh works (tested in the browser on a local backend). The proxy is optional: Serper is the default search when its key is set. The ≥ 20 leads check needs an LLM key and a live search run.
 
 ## Phase 3: Outreach done right
 
@@ -95,7 +95,7 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 
 1. **Sending channel**: user's own mailbox via OAuth (recommended for cold outreach), a cold-email-friendly provider, or Postmark for opt-in mail only.
 2. **Signup**: open self-serve vs invite-only beta.
-3. **Lead sources**: comfortable relying on Claude web search + licensed APIs, or do you want to keep Scrape.do/Google as a fallback despite the ToS risk?
+3. **Lead sources**: decided 2026-12-06: Serper.dev for search, Scrape.do kept as fallback ([12-search-providers.md](12-search-providers.md)).
 4. **Email finding**: which paid enrichment/verification provider, if any (affects per-lead cost).
 5. **Model budget**: pick a provider from [11](11-llm-providers.md). Gemini's free tier is the default for development; choose the paid provider once the eval exists.
 6. **Who it's for first**: the old data shows two very different ICPs (photography studios and AI consultancies). Picking one target customer makes prompt tuning and evals much easier.

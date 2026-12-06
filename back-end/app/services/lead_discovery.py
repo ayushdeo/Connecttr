@@ -138,15 +138,62 @@ _FIXTURE_HITS = [
 ]
 
 
+SERPER_URL = "https://google.serper.dev/search"
+
+
+def _serper_results(query: str, max_results: int = 10) -> list[dict]:
+    """Google results as JSON from Serper.dev (docs/12). One credit per call
+    for up to 10 results; Google itself returns 10 per page, so we ask for 10."""
+    key = os.getenv("SERPER_API_KEY")
+    if not key:
+        raise RuntimeError("SERPER_API_KEY missing")
+    r = requests.post(SERPER_URL, headers={"X-API-KEY": key, "Content-Type": "application/json"},
+                      json={"q": query, "num": 10, "hl": "en"}, timeout=20)
+    if not r.ok:
+        log.error("[serper] status=%d body=%s", r.status_code, r.text[:300])
+    r.raise_for_status()
+    out = []
+    for item in (r.json().get("organic") or [])[:max_results]:
+        link = item.get("link") or ""
+        if link.startswith("http"):
+            out.append({"url": link, "title": item.get("title") or "", "snippet": item.get("snippet") or ""})
+    log.debug("[serper] query=%r results=%d", query[:100], len(out))
+    return out
+
+
+def search_provider() -> str:
+    """SEARCH_PROVIDER if set; otherwise Serper when its key is present, else Scrape.do."""
+    provider = os.getenv("SEARCH_PROVIDER", "").strip().lower()
+    if provider:
+        return provider
+    return "serper" if os.getenv("SERPER_API_KEY") else "scrapedo"
+
+
 def search_web(query: str, max_results: int = 15):
     """Web search behind one function so the source can change without touching
-    the pipeline. SEARCH_PROVIDER=scrapedo (default) scrapes Google through
-    Scrape.do; SEARCH_PROVIDER=fixture returns canned results (tests, demos)."""
-    provider = os.getenv("SEARCH_PROVIDER", "scrapedo").strip().lower()
+    the pipeline (comparison in docs/12-search-providers.md).
+
+    SEARCH_PROVIDER=serper    Google results as JSON from Serper.dev. If the call
+                              fails and SCRAPEDO_TOKEN is set, falls back to Scrape.do.
+    SEARCH_PROVIDER=scrapedo  scrapes Google's HTML through Scrape.do.
+    SEARCH_PROVIDER=fixture   canned results (tests, demos).
+    Unset: serper when SERPER_API_KEY is set, otherwise scrapedo."""
+    provider = search_provider()
     if provider == "fixture":
         slug = re.sub(r"[^a-z0-9]+", "-", query.lower())[:40]
         for i, (title, snippet) in enumerate(_FIXTURE_HITS[:max_results]):
             yield {"url": f"https://www.linkedin.com/posts/{slug}-{i}", "title": title, "snippet": snippet}
+        return
+    if provider == "serper":
+        try:
+            hits = _serper_results(query, max_results)
+        except Exception as e:
+            if not os.getenv("SCRAPEDO_TOKEN"):
+                raise
+            log.warning("[serper] failed (%s); falling back to Scrape.do", e)
+            yield from _google_results(query, max_results)
+            return
+        yield from hits
         return
     if provider != "scrapedo":
         raise RuntimeError(f"Unknown SEARCH_PROVIDER '{provider}'")

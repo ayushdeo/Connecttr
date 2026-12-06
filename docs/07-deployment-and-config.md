@@ -33,8 +33,9 @@
 | `LLM_DRY_RUN` | no | llm/structured | `1` = no model calls; each task returns a fixture. Free local dev and tests |
 | `GOOGLE_AI_API_KEY`, `GOOGLE_AI_MODEL` | legacy | llm_client | Still honoured: if `LLM_PROVIDER` is unset they select Gemini |
 | `REQUEST_TIMEOUT_SECONDS` | no | llm_client | default 60 |
-| `SEARCH_PROVIDER` | no | lead_discovery | `scrapedo` (default, needs `SCRAPEDO_TOKEN`) or `fixture` (canned results for demos/tests). Add another search API in `search_web()` |
-| `SCRAPEDO_TOKEN` | yes for discovery with `scrapedo` | web_extractor, lead_discovery | |
+| `SEARCH_PROVIDER` | no | lead_discovery | `serper`, `scrapedo` or `fixture` (canned results for demos/tests). Empty: `serper` if `SERPER_API_KEY` is set, else `scrapedo`. Comparison in [12-search-providers.md](12-search-providers.md) |
+| `SERPER_API_KEY` | yes for discovery with `serper` | lead_discovery | serper.dev; 2,500 free searches. If a Serper call fails and `SCRAPEDO_TOKEN` is set, that query falls back to Scrape.do |
+| `SCRAPEDO_TOKEN` | yes for discovery with `scrapedo`; recommended anyway | web_extractor, lead_discovery | Website fallback when a plain fetch fails, and Serper's fallback |
 | `HUNTER_API_KEY` | no | contact_enricher | |
 | `POSTMARK_TOKEN`, `POSTMARK_BROADCAST`, `INBOUND_DOMAIN` | yes for sending | postmark_client | Read at import; restart after changing |
 | `POSTMARK_FROM_EMAIL` | no | orgs (invites) | default `support@connecttr.com` |
