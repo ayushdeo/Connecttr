@@ -3,7 +3,7 @@ from pydantic import BaseModel, EmailStr
 import time, uuid, os, json
 from typing import List, Optional, Dict, Any
 
-from app.services.perplexity_writer import generate_email_templates
+from app.services.email_writer import generate_email_templates
 from app.services.postmark_client import send_postmark_email, PostmarkError
 from app.services.reply_classifier import classify_reply
 from app.services.email_service import check_send_limits, upsert_leads_to_hub, is_domain_blacklisted, process_bounce

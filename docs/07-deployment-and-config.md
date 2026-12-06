@@ -28,9 +28,13 @@
 | `LLM_MODEL` | no | llm_client | Overrides the provider default |
 | `LLM_BASE_URL` | custom only | llm_client | Any OpenAI-compatible `/v1` URL, e.g. Ollama |
 | `LLM_MIN_OUTPUT_TOKENS` | no | llm_client | default 2048; floor so reasoning models don't run out of tokens before answering |
+| `LLM_JSON_MODE` | no | llm_client | default `1`: ask for JSON output via `response_format`. Falls back automatically if the provider rejects it; set `0` to skip the attempt |
+| `LLM_MODEL_<TASK>` | no | llm_client | Per-task model: `BRIEF`, `DISCOVER`, `DRAFT`, `REPLY`, `INTENT`. Lets you use a stronger model only where it pays off |
+| `LLM_DRY_RUN` | no | llm/structured | `1` = no model calls; each task returns a fixture. Free local dev and tests |
 | `GOOGLE_AI_API_KEY`, `GOOGLE_AI_MODEL` | legacy | llm_client | Still honoured: if `LLM_PROVIDER` is unset they select Gemini |
 | `REQUEST_TIMEOUT_SECONDS` | no | llm_client | default 60 |
-| `SCRAPEDO_TOKEN` | yes for discovery | web_extractor, lead_discovery | |
+| `SEARCH_PROVIDER` | no | lead_discovery | `scrapedo` (default, needs `SCRAPEDO_TOKEN`) or `fixture` (canned results for demos/tests). Add another search API in `search_web()` |
+| `SCRAPEDO_TOKEN` | yes for discovery with `scrapedo` | web_extractor, lead_discovery | |
 | `HUNTER_API_KEY` | no | contact_enricher | |
 | `POSTMARK_TOKEN`, `POSTMARK_BROADCAST`, `INBOUND_DOMAIN` | yes for sending | postmark_client | Read at import; restart after changing |
 | `POSTMARK_FROM_EMAIL` | no | orgs (invites) | default `support@connecttr.com` |

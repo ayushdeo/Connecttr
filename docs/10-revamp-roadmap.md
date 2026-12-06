@@ -7,7 +7,7 @@ Order: **make it safe → make what exists work → swap in Claude and replace s
 ```mermaid
 flowchart LR
     P0[P0 Clean slate<br/>& local dev] --> P1[P1 Fix security<br/>& broken paths]
-    P1 --> P2[P2 Claude +<br/>new discovery]
+    P1 --> P2[P2 AI layer +<br/>new discovery]
     P2 --> P3[P3 Outreach<br/>done right]
     P3 --> P4[P4 Reply →<br/>meeting]
     P4 --> P5[P5 Real analytics<br/>& learning]
@@ -41,15 +41,18 @@ flowchart LR
 
 **Done when:** every endpoint is covered by an isolation test, no endpoint 500s in the smoke suite, and a session survives a day.
 
-## Phase 2: Claude and new discovery
+## Phase 2: AI layer and new discovery
 
-- [ ] LLM layer on the Claude API with structured outputs ([08](08-llm-and-claude.md)); `LLM_DRY_RUN` fixtures; small eval set (20 sites, 50 snippets, 30 replies).
-- [ ] **Discovery v2**: one Claude call per campaign with the web search tool, given the brief, returning `DiscoveredLead[]` (person, role, company, company domain, source URL, quoted evidence, intent score 0–100, reason). Compare against the Google-scrape path on 5 real campaigns before deleting it.
-- [ ] Background jobs: `jobs` collection + worker (start with a FastAPI background task, move to a proper queue/cron when needed). Leads are saved as they're found, with status `candidate`. The UI streams or polls job progress and can reconnect. The review modal reads saved candidates.
-- [ ] Intent scoring folded into discovery (one LLM verdict per lead with evidence); retire the substring rule score or keep it as a tiny feature.
-- [ ] Enrichment v2: resolve company domain properly, then a licensed email finder + verifier; guessed emails stay `unverified` and can't be sent to until verified.
+Claude was dropped as the default for cost reasons (see [11](11-llm-providers.md)), so this phase targets any cheap OpenAI-compatible model.
+
+- [x] Structured LLM tasks (`app/services/llm/`): one Pydantic schema per task, JSON mode, one repair retry with the validation error, then `LLMOutputError` (no silent `{}`). `LLM_DRY_RUN=1` returns fixtures. `LLM_MODEL_<TASK>` picks a model per task, and token usage is counted per model. Eval set in `back-end/evals/` (10 sites, 40 snippets across two ICPs, 30 replies; smaller than planned): `python -m evals.run` reports accuracy, unusable answers, latency, tokens and cost.
+- [~] **Discovery v2**: search is behind `search_web()` (`SEARCH_PROVIDER`), and an AI judge (`services/lead_judge.py`) reads results in batches of 10 and returns person, role, company, domain, intent score, reason and a quote. Quotes not found in the result text are dropped. Still Google through Scrape.do: a search API or the model's own web search depends on decision 3 below.
+- [x] Background jobs (`services/discovery_jobs.py`): `POST /campaigns/{id}/discover` starts a job in a thread and returns at once. Progress lives in `jobs`, results in `lead_candidates` (saved after each stage). The UI polls, can run it in the background, reconnects after a refresh, and the review modal reads saved candidates (`GET /candidates`, `POST /confirm` with `candidate_ids`). A job silent for 10 minutes reports failed (e.g. after a deploy).
+- [x] Intent scoring folded into discovery: the judge's verdict replaces the substring score; only judged-relevant leads (score ≥ 50) get email lookups. Rejected results stay visible under "Filtered out".
+- [ ] Enrichment v2: company domain now comes from the judge or the URL, MX is checked and guessed emails are flagged (Phase 1). A licensed finder + verifier waits on decision 4.
 
 **Done when:** "Find Leads" on a real site returns ≥ 20 relevant, evidence-backed leads, survives a page refresh, and the scraping proxy is optional.
+Status: surviving a refresh works (tested in the browser on a local backend). The proxy is only optional with `SEARCH_PROVIDER=fixture`, so a real alternative waits on decision 3. The ≥ 20 leads check needs an LLM key and a live search run.
 
 ## Phase 3: Outreach done right
 

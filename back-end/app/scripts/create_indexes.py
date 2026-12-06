@@ -94,6 +94,15 @@ def create_indexes():
     cal.create_index([("campaign_id", 1), ("timestamp", -1)])
     print(" Campaign Audit Logs indexes created.")
 
+    # Phase 2: discovery jobs and the candidates they find
+    jobs = get_database()["jobs"]
+    jobs.create_index("id", unique=True)
+    jobs.create_index([("org_id", 1), ("campaign_id", 1), ("type", 1), ("created_at", -1)])
+    cands = get_database()["lead_candidates"]
+    cands.create_index([("org_id", 1), ("job_id", 1), ("id", 1)], unique=True)
+    cands.create_index([("org_id", 1), ("campaign_id", 1), ("job_id", 1), ("status", 1)])
+    print(" Discovery job indexes created.")
+
     print("Done.")
 
 if __name__ == "__main__":

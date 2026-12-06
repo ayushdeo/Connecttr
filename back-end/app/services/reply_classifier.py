@@ -1,42 +1,45 @@
 # app/services/reply_classifier.py
-# Reply classifier, via the shared provider-agnostic llm_client.
-from app.services.llm_client import call_llm, extract_json
-
+# Classify an inbound reply against the original outreach email.
 import logging
 
-log = logging.getLogger("nexus")
-VALID_CATEGORIES = {"meeting", "positive", "objection", "later", "referral", "unsubscribe", "not_interested"}
+from app.services.llm import run_task
+from app.services.llm.schemas import ReplyClass
 
-SYSTEM_PROMPT = "You classify inbound B2B email replies. Return strict JSON. No commentary."
+log = logging.getLogger("nexus")
+
+SYSTEM_PROMPT = "You classify inbound B2B email replies. Return one JSON object. No commentary."
+
+FIXTURE = {"category": "meeting", "confidence": 85, "summary": "Dry run: the prospect agrees to a call."}
 
 
 class ClassifierError(RuntimeError): ...
 
 
 def classify_reply(original_body: str, reply_body: str) -> dict:
-    user = f"""Classify this inbound email reply based on the original outreach.
+    user = f"""Classify this reply to a cold outreach email.
 
 ORIGINAL EMAIL:
-{original_body[:1000]}
+{(original_body or "")[:1000]}
 
 REPLY RECEIVED:
-{reply_body[:2000]}
+{(reply_body or "")[:2000]}
 
-Return ONLY this JSON:
-{{
-  "category": "meeting" | "positive" | "objection" | "later" | "referral" | "unsubscribe" | "not_interested",
-  "confidence": 0-100,
-  "summary": "brief explanation"
-}}"""
+Categories:
+- meeting: agrees to a call/meeting or proposes a time
+- positive: interested but no meeting yet
+- question: asks a question before deciding (price, details)
+- objection: pushes back (budget, timing, already have a provider) but not a flat no
+- later: asks to reconnect at a later date
+- referral: points to someone else
+- unsubscribe: asks to stop emailing or be removed
+- not_interested: a clear no
+
+Return ONLY this JSON object:
+{{"category": "<one category>", "confidence": <0-100>, "summary": "<one sentence>"}}"""
 
     try:
-        content = call_llm(SYSTEM_PROMPT, user, max_tokens=300, temperature=0.0)
-        data = extract_json(content)
-        if not data or data.get("category") not in VALID_CATEGORIES:
-            log.warning("[reply_classifier] unparseable model output: %r", (content or "")[:200])
-            return {"category": "error", "confidence": 0, "summary": "Could not parse the model's answer", "reason": "parse_failed"}
-        return data
-    except Exception as e:
+        return run_task("reply", SYSTEM_PROMPT, user, ReplyClass, max_tokens=300, fixture=FIXTURE).model_dump()
+    except Exception as e:  # network errors too: never crash the reply webhook
         # B14: a failed call is "error", not "not_interested", so it can be retried
-        log.error("[reply_classifier] LLM call failed: %s", e)
+        log.error("[reply_classifier] failed: %s", e)
         return {"category": "error", "confidence": 0, "summary": f"LLM error: {e}", "reason": str(e)[:200]}

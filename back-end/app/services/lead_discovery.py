@@ -128,6 +128,31 @@ def _google_results(query: str, max_results: int = 15):
                 count += 1
 
 
+_FIXTURE_HITS = [
+    ("Maya Patel on LinkedIn: We're launching our new store next month and still need a photographer",
+     "We're launching our new store next month and still need a photographer for the opening night. Recommendations welcome!"),
+    ("Top 10 photography tips for beginners", "A guide to camera settings, lighting and composition for new photographers."),
+    ("Jordan Lee - Head of Marketing - Brightside Events | LinkedIn",
+     "Planning our annual conference in March. Looking for a photo and video team who can cover 500 attendees."),
+    ("Photographer jobs in Austin", "Apply now: full-time studio photographer, benefits included."),
+]
+
+
+def search_web(query: str, max_results: int = 15):
+    """Web search behind one function so the source can change without touching
+    the pipeline. SEARCH_PROVIDER=scrapedo (default) scrapes Google through
+    Scrape.do; SEARCH_PROVIDER=fixture returns canned results (tests, demos)."""
+    provider = os.getenv("SEARCH_PROVIDER", "scrapedo").strip().lower()
+    if provider == "fixture":
+        slug = re.sub(r"[^a-z0-9]+", "-", query.lower())[:40]
+        for i, (title, snippet) in enumerate(_FIXTURE_HITS[:max_results]):
+            yield {"url": f"https://www.linkedin.com/posts/{slug}-{i}", "title": title, "snippet": snippet}
+        return
+    if provider != "scrapedo":
+        raise RuntimeError(f"Unknown SEARCH_PROVIDER '{provider}'")
+    yield from _google_results(query, max_results)
+
+
 def _detect_role(text: str) -> str:
     t = text.lower()
     for keywords, label in ROLE_PATTERNS:
@@ -288,7 +313,7 @@ def discover_from_brief(campaign_id: str, brief: dict, per_query: int = 8):
     for i, q in enumerate(queries):
         pct = int(100 * (i / max(1, total_q)))
         try:
-            batch = list(_google_results(q, per_query))
+            batch = list(search_web(q, per_query))
         except Exception as e:
             log.error(f"[discover] scrape failed for query {i+1}: {e}")
             yield {"type": "progress", "progress": pct, "step": f"Search {i+1}/{total_q} — scrape error, skipping"}
@@ -327,6 +352,7 @@ def discover_from_brief(campaign_id: str, brief: dict, per_query: int = 8):
                 "match_reasons": reasons,
                 "source_url": hit["url"],
                 "url": hit["url"],
+                "title": hit["title"],
                 "snippet": hit["snippet"],
                 "portfolio_url": parsed.get("portfolio_url") or _extract_portfolio_url(hit["title"], hit["snippet"]),
             })

@@ -1,5 +1,7 @@
 # 8. LLM layer and the move to Claude
 
+> **Update (Phase 2):** the structured-output design below is built, provider-agnostic, in `app/services/llm/` (`schemas.py`, `structured.run_task`). It uses JSON mode plus Pydantic validation and one repair retry rather than Claude's native structured outputs. Tasks: `brief`, `discover` (lead judge), `draft`, `reply`, `intent`. Measure a model with `python -m evals.run` before switching to it.
+>
 > **Update (Phase 0):** `llm_client.call_llm` is now provider-agnostic (Gemini, DeepSeek, OpenRouter, Groq, OpenAI or any OpenAI-compatible URL), chosen with `LLM_PROVIDER`. Costs and setup: [11-llm-providers.md](11-llm-providers.md). The Claude design below is still an option for Phase 2 (Haiku 5.5 is in the same price band as the cheap models), and the structured-output, schema-per-task idea applies whichever provider you choose.
 
 ## Every LLM call today

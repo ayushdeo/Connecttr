@@ -1,6 +1,8 @@
-# app/services/perplexity_writer.py
-# Cold email generator — now powered by Gemini via the shared llm_client.
-from app.services.llm_client import call_llm, extract_json
+# app/services/email_writer.py
+# Three cold-email variants (A/B/C) for one lead, validated against EmailDrafts.
+from app.services.llm import run_task, LLMOutputError
+from app.services.llm.schemas import EmailDrafts
+from app.services.llm_client import LLMConfigError, LLMHTTPError
 from app.db import get_database
 import logging
 
@@ -33,6 +35,15 @@ SYSTEM_PROMPT = "You are an elite B2B cold email strategist. Output strict JSON.
 class WriterError(RuntimeError): ...
 
 
+_FIXTURE_BODY = ("Hi there, I saw your recent post about the upcoming launch and thought our team could help. "
+                 "We cover product launches end to end and deliver edited photos within 48 hours. ")
+FIXTURE = {
+    "option_a": {"subject": "Photos for your launch", "body": _FIXTURE_BODY + "Worth a quick chat?", "structural_feature": "short subject"},
+    "option_b": {"subject": "Who's shooting your launch?", "body": _FIXTURE_BODY + "Open to a short call?", "structural_feature": "question opening"},
+    "option_c": {"subject": "Launch coverage, 48h delivery", "body": _FIXTURE_BODY + "Happy to share examples.", "structural_feature": "social proof"},
+}
+
+
 def get_winning_patterns(org_id: str, campaign_id: str) -> str:
     db = get_database()
     col = db["template_performance"]
@@ -60,9 +71,10 @@ CONTEXT:
 - Value Prop/Services: {campaign_context.get('services', 'N/A')}
 
 LEAD:
-- Role: {role}
-- Company: {lead.get('company', 'N/A')}
-- Signal: {signal}
+- Name: {lead.get('name') or 'unknown'}
+- Role: {role or 'unknown'}
+- Company: {lead.get('company') or 'unknown'}
+- What they posted or did (the reason we're reaching out): {(signal or lead.get('evidence') or lead.get('snippet') or 'N/A')[:600]}
 
 SUCCESSFUL PATTERNS TO BIAS:
 {winning_patterns}
@@ -76,23 +88,20 @@ Output ONLY this JSON:
   "option_c": {{"subject": "...", "body": "...", "structural_feature": "social proof"}}
 }}
 
-Rules: body 100-130 words, professional, concise."""
+Rules:
+- Body 80-130 words, plain text, no markdown.
+- Open with the lead's own situation (the signal above), not with us.
+- Use only facts given here. Never invent results, clients or numbers.
+- No placeholders like [Name] or {{company}}; if the name is unknown, start with "Hi there,".
+- End with the suggested CTA or a close variant."""
 
     try:
-        content = call_llm(SYSTEM_PROMPT, user, max_tokens=800, temperature=0.2)
-        data = extract_json(content)
-        if not data:
-            log.warning("[email_writer] unparseable model output: %r", (content or "")[:200])
-            return {"A": {}, "B": {}, "C": {}}
-        for k in ["option_a", "option_b", "option_c"]:
-            if k in data:
-                data[k]["cta"] = cta
-        return {
-            "A": data.get("option_a", {}),
-            "B": data.get("option_b", {}),
-            "C": data.get("option_c", {}),
-        }
-    except Exception as e:
+        drafts = run_task("draft", SYSTEM_PROMPT, user, EmailDrafts, max_tokens=1200, temperature=0.4, fixture=FIXTURE)
+    except (LLMOutputError, LLMConfigError, LLMHTTPError) as e:
         # B14: log the cause; the API turns empty drafts into a 502 with a message
-        log.error("[email_writer] LLM call failed: %s", e)
+        log.error("[email_writer] drafting failed: %s", e)
         return {"A": {}, "B": {}, "C": {}}
+    out = {}
+    for key, draft in (("A", drafts.option_a), ("B", drafts.option_b), ("C", drafts.option_c)):
+        out[key] = {**draft.model_dump(), "cta": cta}
+    return out

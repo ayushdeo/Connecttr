@@ -15,7 +15,7 @@
 #
 # LLM_MODEL overrides the provider's default model.
 # GOOGLE_AI_API_KEY / GOOGLE_AI_MODEL from older .env files still work.
-import os, re, json, logging, requests
+import os, re, json, logging, threading, requests
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 log = logging.getLogger("nexus")
@@ -42,8 +42,35 @@ class LLMConfigError(RuntimeError): ...
 class LLMHTTPError(RuntimeError): ...
 
 
-def llm_settings() -> dict:
-    """Resolve provider, base URL, model and key from the environment."""
+# Running token totals for this process, keyed by "provider:model". The eval
+# runner and logs read these; reset_usage() clears them.
+_usage: dict[str, dict] = {}
+_usage_lock = threading.Lock()
+
+
+def _record_usage(label: str, usage: dict | None) -> None:
+    usage = usage or {}
+    with _usage_lock:
+        u = _usage.setdefault(label, {"calls": 0, "input_tokens": 0, "output_tokens": 0})
+        u["calls"] += 1
+        u["input_tokens"] += int(usage.get("prompt_tokens") or 0)
+        u["output_tokens"] += int(usage.get("completion_tokens") or 0)
+
+
+def usage_totals() -> dict:
+    with _usage_lock:
+        return {k: dict(v) for k, v in _usage.items()}
+
+
+def reset_usage() -> None:
+    with _usage_lock:
+        _usage.clear()
+
+
+def llm_settings(task: str | None = None) -> dict:
+    """Resolve provider, base URL, model and key from the environment.
+    `task` (e.g. "brief", "intent") lets LLM_MODEL_<TASK> override the model
+    for that task only, so cheap/strong models can be mixed."""
     legacy_key = os.getenv("GOOGLE_AI_API_KEY")
     provider = (os.getenv("LLM_PROVIDER") or ("gemini" if legacy_key else "")).strip().lower()
     if not provider:
@@ -53,7 +80,8 @@ def llm_settings() -> dict:
 
     base_url, default_model, sends_temperature, max_field = PROVIDERS[provider]
     base_url = (os.getenv("LLM_BASE_URL") or base_url).rstrip("/")
-    model = os.getenv("LLM_MODEL") or (os.getenv("GOOGLE_AI_MODEL") if provider == "gemini" else None) or default_model
+    task_model = os.getenv(f"LLM_MODEL_{task.upper()}") if task else None
+    model = task_model or os.getenv("LLM_MODEL") or (os.getenv("GOOGLE_AI_MODEL") if provider == "gemini" else None) or default_model
     api_key = os.getenv("LLM_API_KEY") or (legacy_key if provider == "gemini" else None)
 
     if not base_url:
@@ -75,13 +103,16 @@ def llm_settings() -> dict:
 
 @retry(
     stop=stop_after_attempt(3),
-    wait=wait_exponential(min=1, max=8),
+    wait=wait_exponential(min=2, max=20),  # free tiers rate-limit per minute
     retry=retry_if_exception_type(LLMHTTPError),  # never retry config/auth errors
 )
-def call_llm(system: str, user: str, max_tokens: int = 1000, temperature: float = 0.0) -> str:
+def call_llm(system: str, user: str, max_tokens: int = 1000, temperature: float = 0.0,
+             task: str | None = None, json_mode: bool = False) -> str:
     """Send one system + user message and return the reply text.
+    json_mode asks the provider for a JSON object (response_format); if the
+    provider rejects that parameter the request is repeated without it.
     Retries up to 3 times with exponential backoff on transient errors."""
-    cfg = llm_settings()
+    cfg = llm_settings(task)
     timeout = int(os.getenv("REQUEST_TIMEOUT_SECONDS", "60"))
     floor = int(os.getenv("LLM_MIN_OUTPUT_TOKENS", str(DEFAULT_MIN_OUTPUT_TOKENS)))
 
@@ -103,9 +134,17 @@ def call_llm(system: str, user: str, max_tokens: int = 1000, temperature: float 
         headers["X-Title"] = "Connecttr"
 
     label = f"{cfg['provider']}:{cfg['model']}"
-    log.debug("[llm] calling %s max_tokens=%s", label, payload[cfg["max_field"]])
+    use_json = json_mode and os.getenv("LLM_JSON_MODE", "1") != "0"
+    if use_json:
+        payload["response_format"] = {"type": "json_object"}
+    log.debug("[llm] calling %s task=%s max_tokens=%s json=%s", label, task, payload[cfg["max_field"]], use_json)
+    url = f"{cfg['base_url']}/chat/completions"
     try:
-        r = requests.post(f"{cfg['base_url']}/chat/completions", headers=headers, json=payload, timeout=timeout)
+        r = requests.post(url, headers=headers, json=payload, timeout=timeout)
+        if use_json and r.status_code == 400 and "response_format" in r.text:
+            log.warning("[llm] %s rejected response_format; retrying without JSON mode", label)
+            payload.pop("response_format", None)
+            r = requests.post(url, headers=headers, json=payload, timeout=timeout)
     except requests.RequestException as e:
         raise LLMHTTPError(f"{label} request failed: {e}") from e
 
@@ -125,6 +164,7 @@ def call_llm(system: str, user: str, max_tokens: int = 1000, temperature: float 
             f"{label} returned empty content (finish_reason={choice.get('finish_reason')}, "
             f"usage={data.get('usage')}). Raise LLM_MIN_OUTPUT_TOKENS if it ran out while thinking."
         )
+    _record_usage(label, data.get("usage"))
     log.debug("[llm] %s ok content_len=%d usage=%s", label, len(content), data.get("usage"))
     return content.strip()
 

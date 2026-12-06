@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import StartNewCampaign from "./StartNewCampaign";
 import EnterKeywords from "./EnterKeywords";
 import LoadingScreen from "./LoadingScreen";
@@ -6,7 +7,7 @@ import { API } from "../config";
 import {
   Search, Plus, ExternalLink, ArrowRight, Activity, Globe, FileText,
   Check, HelpCircle, Database, Loader2, ArrowUpRight, Trash2, Edit2,
-  X, ChevronDown, ChevronUp, Mail, AlertCircle, CheckSquare, Square,
+  X, ChevronDown, ChevronUp, CheckSquare, Square,
 } from "lucide-react";
 import { apiFetch } from "../utils/apiFetch";
 
@@ -249,37 +250,44 @@ const QueryBuilder = ({ queries, onChange }) => {
 // ─── Lead Review Modal ─────────────────────────────────────────────────────────
 
 const STATUS_TABS = [
-  { key: "verified", label: "Verified Email", color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20" },
-  { key: "guessed", label: "Guessed Email", color: "text-amber-400", bg: "bg-amber-500/10 border-amber-500/20" },
-  { key: "needs_email", label: "No Email Found", color: "text-rose-400", bg: "bg-rose-500/10 border-rose-500/20" },
+  { key: "verified", label: "Verified Email", color: "text-emerald-400" },
+  { key: "guessed", label: "Guessed Email", color: "text-amber-400" },
+  { key: "needs_email", label: "No Email Found", color: "text-rose-400" },
+  { key: "filtered", label: "Filtered Out", color: "text-soft-violet" },
 ];
 
-const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loading }) => {
-  const [activeTab, setActiveTab] = useState("verified");
+// Which review tab a saved candidate belongs in. The AI judge marks results that
+// are not buyers as relevant=false; those stay visible but unselected.
+export const candidateTab = (c) => {
+  if (c.relevant === false) return "filtered";
+  if (!c.email) return "needs_email";
+  if (c.status_detail === "Guessed" || c.email_verified === false) return "guessed";
+  return "verified";
+};
+
+const scoreOf = (c) => Math.round(c.intent_score ?? c.score ?? 0);
+
+const LeadReviewModal = ({ leads, campaign, onConfirm, onCancel, loading }) => {
   const [localLeads, setLocalLeads] = useState(() =>
     leads.map((l) => ({
       ...l,
-      _selected: l.status !== "Needs Email", // default-check verified + guessed
+      _tab: candidateTab(l),
+      _selected: candidateTab(l) === "verified" || candidateTab(l) === "guessed",
       _emailInput: "",
     }))
   );
+  const [activeTab, setActiveTab] = useState(() =>
+    STATUS_TABS.find((t) => localLeads.some((l) => l._tab === t.key))?.key || "verified"
+  );
 
-  const byTab = {
-    verified: localLeads.filter((l) => l.status === "New"),
-    guessed: localLeads.filter((l) => l.status === "Guessed"),
-    needs_email: localLeads.filter((l) => l.status === "Needs Email"),
-  };
+  const byTab = Object.fromEntries(STATUS_TABS.map((t) => [t.key, localLeads.filter((l) => l._tab === t.key)]));
 
   const toggle = (id) =>
-    setLocalLeads((prev) =>
-      prev.map((l) => (l.id === id ? { ...l, _selected: !l._selected } : l))
-    );
+    setLocalLeads((prev) => prev.map((l) => (l.id === id ? { ...l, _selected: !l._selected } : l)));
 
   const setEmail = (id, val) =>
     setLocalLeads((prev) =>
-      prev.map((l) =>
-        l.id === id ? { ...l, _emailInput: val, email: val, _selected: !!val, status: val ? "Guessed" : "Needs Email" } : l
-      )
+      prev.map((l) => (l.id === id ? { ...l, _emailInput: val, _selected: val.includes("@") } : l))
     );
 
   const toggleAll = (tab, val) => {
@@ -287,13 +295,19 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
     setLocalLeads((prev) => prev.map((l) => (ids.has(l.id) ? { ...l, _selected: val } : l)));
   };
 
-  const selected = localLeads.filter((l) => l._selected && l.email);
+  const usable = (l) => l._selected && (l.email || l._emailInput.includes("@"));
+  const selected = localLeads.filter(usable);
   const doConfirm = () => {
-    const payload = selected.map(({ _selected, _emailInput, ...rest }) => rest);
-    onConfirm(payload);
+    const emails = {};
+    selected.forEach((l) => { if (!l.email && l._emailInput) emails[l.id] = l._emailInput.trim(); });
+    onConfirm({ candidate_ids: selected.map((l) => l.id), emails });
   };
 
-  return (
+  const needsInput = (lead) => !lead.email;
+
+  // Portal to <body>: the main column is its own stacking context, so a fixed
+  // overlay rendered inside it slides under the sidebar
+  return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
       <div className="bg-slate border border-overlay/10 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl theme-surface">
 
@@ -302,34 +316,22 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
           <div>
             <h2 className="text-xl font-bold text-mist">Review Discovered Leads</h2>
             <p className="text-sm text-soft-violet mt-0.5">
-              {summary.total} leads found for <span className="text-mist font-medium">{campaign?.name}</span>
+              {leads.length - byTab.filtered.length} likely buyers out of {leads.length} results for{" "}
+              <span className="text-mist font-medium">{campaign?.name}</span>
             </p>
           </div>
-          <button onClick={onCancel} className="p-2 text-soft-violet hover:text-mist transition-colors rounded-lg hover:bg-overlay/5">
+          <button onClick={onCancel} aria-label="Close" className="p-2 text-soft-violet hover:text-mist transition-colors rounded-lg hover:bg-overlay/5">
             <X size={20} />
           </button>
         </div>
 
-        {/* Summary chips */}
-        <div className="flex gap-3 px-6 py-3 border-b border-overlay/5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-            <Check size={12} /> {summary.verified} verified
-          </div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-400">
-            <Mail size={12} /> {summary.guessed} guessed
-          </div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-400">
-            <AlertCircle size={12} /> {summary.needs_email} no email
-          </div>
-        </div>
-
         {/* Tabs */}
-        <div className="flex border-b border-overlay/5 px-6">
+        <div className="flex border-b border-overlay/5 px-6 overflow-x-auto">
           {STATUS_TABS.map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`py-3 px-4 text-xs font-semibold border-b-2 transition-all ${
+              className={`py-3 px-4 text-xs font-semibold border-b-2 whitespace-nowrap transition-all ${
                 activeTab === tab.key
                   ? `border-royal-amethyst ${tab.color}`
                   : "border-transparent text-soft-violet hover:text-mist"
@@ -342,6 +344,11 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
 
         {/* Lead list */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2">
+          {activeTab === "filtered" && byTab.filtered.length > 0 && (
+            <p className="text-xs text-soft-violet px-2 pb-1">
+              The AI judged these results not to be buyers (articles, job ads, directories, weak signals). You can still import any of them.
+            </p>
+          )}
           {byTab[activeTab].length === 0 && (
             <p className="text-center text-soft-violet italic py-8 text-sm">No leads in this category.</p>
           )}
@@ -361,31 +368,42 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
             <div
               key={lead.id}
               className={`flex items-start gap-3 p-3 rounded-xl border transition-colors cursor-pointer ${
-                lead._selected
-                  ? "bg-overlay/5 border-overlay/10"
-                  : "bg-transparent border-overlay/5 opacity-50"
+                lead._selected ? "bg-overlay/5 border-overlay/10" : "bg-transparent border-overlay/5 opacity-60"
               }`}
-              onClick={() => activeTab !== "needs_email" && toggle(lead.id)}
+              onClick={() => toggle(lead.id)}
             >
-              <button
-                onClick={(e) => { e.stopPropagation(); toggle(lead.id); }}
-                className="mt-0.5 flex-shrink-0 text-soft-violet hover:text-mist transition-colors"
-              >
+              <span className="mt-0.5 flex-shrink-0 text-soft-violet">
                 {lead._selected ? <CheckSquare size={16} className="text-royal-amethyst" /> : <Square size={16} />}
-              </button>
+              </span>
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-semibold text-mist truncate">{lead.name || "Unknown"}</span>
+                  <span className="text-sm font-semibold text-mist truncate">{lead.name || lead.company || "Unknown"}</span>
                   {lead.role && (
                     <span className="text-[10px] text-soft-violet bg-overlay/5 px-2 py-0.5 rounded-full">{lead.role}</span>
                   )}
-                  {lead.company && (
-                    <span className="text-[10px] text-soft-violet truncate max-w-[120px]">{lead.company}</span>
+                  {lead.company && lead.name && (
+                    <span className="text-[10px] text-soft-violet truncate max-w-[160px]">{lead.company}</span>
+                  )}
+                  {(lead.source_url || lead.url) && (
+                    <a href={lead.source_url || lead.url} target="_blank" rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-[10px] text-royal-amethyst hover:text-lilac-mist inline-flex items-center gap-0.5">
+                      source <ExternalLink size={10} />
+                    </a>
                   )}
                 </div>
 
-                {activeTab === "needs_email" ? (
+                {lead.evidence ? (
+                  <p className="text-xs text-mist/80 mt-1 italic line-clamp-2">“{lead.evidence}”</p>
+                ) : lead.snippet ? (
+                  <p className="text-xs text-soft-violet mt-1 line-clamp-2">{lead.snippet}</p>
+                ) : null}
+                {lead.ai_reasoning && (
+                  <p className="text-[11px] text-soft-violet mt-0.5 line-clamp-1">{lead.ai_reasoning}</p>
+                )}
+
+                {needsInput(lead) ? (
                   <input
                     className="mt-2 w-full bg-midnight-plum border border-overlay/10 focus:border-royal-amethyst/60 text-mist text-xs px-3 py-1.5 rounded-lg focus:outline-none placeholder-soft-violet/40"
                     placeholder="Enter email manually..."
@@ -394,12 +412,15 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
                     onChange={(e) => setEmail(lead.id, e.target.value)}
                   />
                 ) : (
-                  <div className="text-xs text-soft-violet mt-0.5 truncate">{lead.email}</div>
+                  <div className="text-xs text-soft-violet mt-1 truncate">{lead.email}</div>
                 )}
               </div>
 
-              <div className={`text-lg font-bold flex-shrink-0 ${lead.score > 70 ? "text-emerald-400" : lead.score > 45 ? "text-amber-400" : "text-rose-400"}`}>
-                {lead.score}
+              <div
+                title="Intent score"
+                className={`text-lg font-bold flex-shrink-0 ${scoreOf(lead) > 70 ? "text-emerald-400" : scoreOf(lead) > 45 ? "text-amber-400" : "text-rose-400"}`}
+              >
+                {scoreOf(lead)}
               </div>
             </div>
           ))}
@@ -408,14 +429,14 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
         {/* Footer */}
         <div className="p-6 border-t border-overlay/5 flex items-center justify-between gap-4">
           <p className="text-xs text-soft-violet">
-            {selected.length} leads selected for import
+            {selected.length} leads selected for import. The rest stay saved here until you run discovery again.
           </p>
           <div className="flex gap-3">
             <button
               onClick={onCancel}
               className="px-5 py-2.5 rounded-xl bg-overlay/5 text-mist hover:bg-overlay/10 border border-overlay/10 transition font-medium text-sm"
             >
-              Cancel
+              Later
             </button>
             <button
               onClick={doConfirm}
@@ -428,7 +449,8 @@ const LeadReviewModal = ({ leads, summary, campaign, onConfirm, onCancel, loadin
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -487,6 +509,33 @@ const CampaignCard = ({ campaign, favicon, domain, onView, onGenerate, generatin
     </div>
   );
 };
+
+// ─── Discovery job helpers ─────────────────────────────────────────────────────
+
+const ACTIVE_JOB_KEY = "connecttr.activeDiscoveryJob";
+
+const BackgroundButton = ({ onClick }) => (
+  <button
+    onClick={onClick}
+    className="absolute bottom-8 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl bg-overlay/10 hover:bg-overlay/20 border border-overlay/10 text-mist text-sm font-medium transition"
+  >
+    Keep working, results are saved as they come in
+  </button>
+);
+
+const JobPill = ({ progress, message, name, onClick }) => (
+  <button
+    onClick={onClick}
+    title={message}
+    className="fixed bottom-6 right-6 z-50 flex items-center gap-3 pl-4 pr-5 py-3 rounded-2xl bg-slate border border-overlay/10 shadow-2xl text-left theme-surface"
+  >
+    <Loader2 size={16} className="animate-spin text-royal-amethyst flex-shrink-0" />
+    <span>
+      <span className="block text-xs font-semibold text-mist">Finding leads for {name}: {Math.round(progress)}%</span>
+      <span className="block text-[11px] text-soft-violet max-w-[260px] truncate">{message}</span>
+    </span>
+  </button>
+);
 
 // ─── Main CampaignManager ──────────────────────────────────────────────────────
 
@@ -553,75 +602,95 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
         : (b.created_at || 0) - (a.created_at || 0)
     );
 
-  // Stream handler — collects all progress then fires review modal
-  const handleStreamingDiscovery = useCallback(async (r, c) => {
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      throw new Error(e.detail || e.message || `Discover failed (${r.status})`);
+  // Discovery runs as a server-side job (D4). We start it, poll its progress,
+  // and remember it in localStorage so a refresh reconnects to it.
+  const [activeJob, setActiveJob] = useState(null); // { campaign, job }
+  const [pendingReview, setPendingReview] = useState(null); // { count, campaignId }
+
+  const openReview = useCallback(async (campaign, jobId) => {
+    const q = jobId ? `?job_id=${encodeURIComponent(jobId)}` : "";
+    const r = await apiFetch(`${API}/campaigns/${campaign.id}/candidates${q}`, { credentials: "include" });
+    if (!r.ok) throw new Error("Couldn't load the saved results.");
+    const data = await r.json();
+    if (!data.candidates?.length) {
+      setErrorMsg(data.job?.status === "done"
+        ? "Discovery finished but found no results. Try broader search queries."
+        : "No saved results to review.");
+      return;
     }
-
-    // NDJSON: one JSON object per line. Network chunks can split a line (and the
-    // final message is often large), so buffer until a newline arrives (F5).
-    const reader = r.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-    let gotFinal = false;
-
-    const handleLine = (line) => {
-      if (!line.trim()) return;
-      let data;
-      try {
-        data = JSON.parse(line);
-      } catch {
-        console.warn("Skipping malformed stream line", line.slice(0, 120));
-        return;
-      }
-      if (data.type === "progress") {
-        setLoadingProgress(data.progress);
-        setLoadingMessage(data.step);
-      } else if (data.type === "final") {
-        gotFinal = true;
-        setShowLoading(false);
-        setReviewData({ leads: data.leads || [], summary: data.summary || {}, campaign: c });
-      } else if (data.type === "error") {
-        throw new Error(data.message || "Lead discovery failed on the server.");
-      }
-    };
-
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (value) buffer += decoder.decode(value, { stream: true });
-      if (done) buffer += decoder.decode();
-      const lines = buffer.split("\n");
-      buffer = done ? "" : lines.pop();
-      lines.forEach(handleLine);
-      if (done) break;
-    }
-
-    if (!gotFinal) {
-      throw new Error("The connection closed before discovery finished. Please try again.");
-    }
+    setReviewData({ leads: data.candidates, jobId: data.job?.id, campaign });
   }, []);
+
+  const finishJob = useCallback(async (campaign, job) => {
+    localStorage.removeItem(ACTIVE_JOB_KEY);
+    setActiveJob(null);
+    setShowLoading(false);
+    setBusyId(null);
+    if (job.status === "failed") {
+      setErrorMsg(job.error || "Lead discovery failed.");
+      return;
+    }
+    try {
+      await openReview(campaign, job.id);
+    } catch (e) {
+      setErrorMsg(e.message);
+    }
+  }, [openReview]);
+
+  // Poll the active job until it finishes
+  useEffect(() => {
+    if (!activeJob) return undefined;
+    const { campaign, job } = activeJob;
+    setLoadingProgress(job.progress || 0);
+    setLoadingMessage(job.step || "Working...");
+    if (job.status === "done" || job.status === "failed") {
+      finishJob(campaign, job);
+      return undefined;
+    }
+    const t = setTimeout(async () => {
+      try {
+        const r = await apiFetch(`${API}/campaigns/${campaign.id}/jobs/${job.id}`, { credentials: "include" });
+        if (r.status === 404) {
+          localStorage.removeItem(ACTIVE_JOB_KEY);
+          setActiveJob(null);
+          setShowLoading(false);
+          return;
+        }
+        const data = r.ok ? await r.json() : null;
+        // Keep polling through brief network or server errors
+        setActiveJob((prev) => (prev && prev.job.id === job.id ? { campaign, job: data?.job || { ...job } } : prev));
+      } catch {
+        setActiveJob((prev) => (prev && prev.job.id === job.id ? { campaign, job: { ...job } } : prev));
+      }
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [activeJob, finishJob]);
 
   const runDiscovery = useCallback(async (c) => {
     setBusyId(c.id);
     setShowLoading(true);
     setLoadingProgress(0);
-    setLoadingMessage("Connecting to search cluster...");
+    setLoadingMessage("Starting lead discovery...");
     setErrorMsg("");
     try {
       const r = await apiFetch(`${API}/campaigns/${c.id}/discover`, { method: "POST", credentials: "include" });
-      await handleStreamingDiscovery(r, c);
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.detail || `Discover failed (${r.status})`);
+      }
+      const { job } = await r.json();
+      localStorage.setItem(ACTIVE_JOB_KEY, JSON.stringify({ campaignId: c.id, jobId: job.id }));
+      setActiveJob({ campaign: c, job });
     } catch (e) {
       setErrorMsg(e.message || "Lead discovery failed.");
       setShowLoading(false);
-    } finally {
       setBusyId(null);
+    } finally {
       setBusy(false);
     }
-  }, [handleStreamingDiscovery]);
+  }, []);
 
-  const confirmImport = async (selectedLeads) => {
+  const confirmImport = async ({ candidate_ids, emails }) => {
     if (!reviewData) return;
     setConfirmLoading(true);
     try {
@@ -629,24 +698,58 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ leads: selectedLeads }),
+        body: JSON.stringify({ candidate_ids, emails, job_id: reviewData.jobId }),
       });
-      if (!r.ok) throw new Error("Import failed");
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.detail || "Import failed");
+      }
       const res = await r.json();
       setImportResult({ count: res.imported, campaign: reviewData.campaign });
       setReviewData(null);
+      setPendingReview(null);
       setStage("success");
     } catch (e) {
-      setErrorMsg(e.message || "Import failed — try again.");
+      setErrorMsg(e.message || "Import failed. Try again.");
     } finally {
       setConfirmLoading(false);
     }
   };
 
+  // In the campaign view, offer saved results that were never reviewed
+  useEffect(() => {
+    if (stage !== "view" || !current) return;
+    setPendingReview(null);
+    apiFetch(`${API}/campaigns/${current.id}/candidates`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.job?.status === "done" && d.candidates?.length) {
+          setPendingReview({ count: d.candidates.length, campaignId: current.id });
+        }
+      })
+      .catch(() => {});
+  }, [stage, current]);
+
   useEffect(() => {
     apiFetch(`${API}/campaigns`, { credentials: "include" })
       .then((r) => r.ok ? r.json() : [])
-      .then((data) => setCampaigns(Array.isArray(data) ? data : []))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : [];
+        setCampaigns(list);
+        // Reconnect to a discovery job started before a refresh
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(ACTIVE_JOB_KEY) || "null"); } catch { saved = null; }
+        const camp = saved && list.find((c) => c.id === saved.campaignId);
+        if (!camp) { localStorage.removeItem(ACTIVE_JOB_KEY); return; }
+        apiFetch(`${API}/campaigns/${camp.id}/jobs/${saved.jobId}`, { credentials: "include" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (!d?.job) { localStorage.removeItem(ACTIVE_JOB_KEY); return; }
+            setBusyId(camp.id);
+            setActiveJob({ campaign: camp, job: d.job });
+          })
+          .catch(() => {});
+      })
       .catch(() => setCampaigns([]));
   }, []);
 
@@ -784,7 +887,6 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
         {reviewData && (
           <LeadReviewModal
             leads={reviewData.leads}
-            summary={reviewData.summary}
             campaign={reviewData.campaign}
             loading={confirmLoading}
             onConfirm={confirmImport}
@@ -795,7 +897,11 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
         {showLoading && (
           <div className="fixed inset-0 z-[10000] pointer-events-auto">
             <LoadingScreen progress={loadingProgress} message={loadingMessage} />
+            {activeJob && <BackgroundButton onClick={() => setShowLoading(false)} />}
           </div>
+        )}
+        {activeJob && !showLoading && (
+          <JobPill progress={loadingProgress} message={loadingMessage} name={activeJob.campaign.name} onClick={() => setShowLoading(true)} />
         )}
 
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 bg-slate p-6 rounded-2xl border border-overlay/5 shadow-2xl theme-surface">
@@ -817,13 +923,21 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
             <button onClick={() => setStage("fallback")} className="px-5 py-3 rounded-xl bg-overlay/5 text-mist hover:bg-overlay/10 border border-overlay/10 transition font-medium">
               Edit Brief
             </button>
+            {pendingReview?.campaignId === current.id && (
+              <button
+                onClick={() => openReview(current).catch((e) => setErrorMsg(e.message))}
+                className="px-5 py-3 rounded-xl bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 transition font-medium"
+              >
+                Review {pendingReview.count} saved results
+              </button>
+            )}
             <button
               onClick={() => { setBusy(true); runDiscovery(current); }}
-              disabled={busy}
-              className={`px-6 py-3 rounded-xl transition font-bold shadow-lg shadow-royal-amethyst/20 flex items-center gap-2 ${busy ? "bg-overlay/10 text-soft-violet" : "bg-royal-amethyst text-white hover:bg-royal-amethyst/90"}`}
+              disabled={busy || busyId === current.id}
+              className={`px-6 py-3 rounded-xl transition font-bold shadow-lg shadow-royal-amethyst/20 flex items-center gap-2 ${busy || busyId === current.id ? "bg-overlay/10 text-soft-violet" : "bg-royal-amethyst text-white hover:bg-royal-amethyst/90"}`}
             >
-              {busy ? "Finding leads…" : "Find More Leads"}
-              {!busy && <ArrowRight size={18} />}
+              {busy || busyId === current.id ? "Finding leads…" : "Find More Leads"}
+              {!(busy || busyId === current.id) && <ArrowRight size={18} />}
             </button>
           </div>
         </div>
@@ -966,7 +1080,6 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
       {reviewData && (
         <LeadReviewModal
           leads={reviewData.leads}
-          summary={reviewData.summary}
           campaign={reviewData.campaign}
           loading={confirmLoading}
           onConfirm={confirmImport}
@@ -1001,7 +1114,11 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
       {showLoading && (
         <div className="fixed inset-0 z-50">
           <LoadingScreen progress={loadingProgress} message={loadingMessage} />
+          {activeJob && <BackgroundButton onClick={() => setShowLoading(false)} />}
         </div>
+      )}
+      {activeJob && !showLoading && (
+        <JobPill progress={loadingProgress} message={loadingMessage} name={activeJob.campaign.name} onClick={() => setShowLoading(true)} />
       )}
 
       {filtered.length === 0 ? (

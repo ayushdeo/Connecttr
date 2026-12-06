@@ -1,0 +1,12 @@
+{
+  "photo": {
+    "services": ["Event photography", "Corporate video"],
+    "icp_summary": "Companies and event organisers planning launches, conferences or openings who need a photo or video team",
+    "lead_signals": ["asking for photographer recommendations", "announcing an upcoming event", "planning a product launch"]
+  },
+  "mvp": {
+    "services": ["MVP development for startups", "React and Python web apps"],
+    "icp_summary": "Non-technical founders and early-stage startups that need a first product built quickly",
+    "lead_signals": ["looking for a technical co-founder", "seeking a dev agency", "just raised a pre-seed round and hiring engineers"]
+  }
+}

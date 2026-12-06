@@ -75,5 +75,6 @@ def test_reply_classifier_reports_errors(monkeypatch):
 
     def boom(*a, **k):
         raise RuntimeError("down")
-    monkeypatch.setattr(reply_classifier, "call_llm", boom)
+    from app.services.llm import structured
+    monkeypatch.setattr(structured, "call_llm", boom)
     assert reply_classifier.classify_reply("o", "r")["category"] == "error"

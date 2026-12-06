@@ -1,7 +1,20 @@
 # app/services/company_analyzer.py
 import re
 from typing import Optional, Dict, Any, Tuple
-from app.services.llm_client import call_llm, extract_json
+from app.services.llm import run_task
+from app.services.llm.schemas import Brief
+
+BRIEF_FIXTURE = {
+    "services": ["Event and portrait photography"],
+    "icp_summary": "Small businesses and event organisers who need professional photos for launches, conferences and marketing but have no in-house photographer.",
+    "lead_signals": ["asking for photographer recommendations", "announcing an upcoming event", "launching a new product"],
+    "search_queries": ["looking for event photographer", "need a photographer for our launch", "recommend a corporate photographer",
+                       "product launch event this month", "conference organisers hiring photographer"],
+    "exclude_terms": ["photography jobs", "hiring photographer full-time"],
+    "exclude_domains": ["indeed.com", "glassdoor.com"],
+    "outreach_angles": ["fast turnaround for event coverage", "portfolio of similar launches"],
+    "quality": 0.8,
+}
 
 
 class AnalyzerConfigError(RuntimeError): ...
@@ -17,22 +30,6 @@ def _focus_content(text: str, max_chars: int = 8000) -> str:
     return focused[:max_chars]
 
 
-def _normalize_brief(d: Dict[str, Any]) -> Dict[str, Any]:
-    d = dict(d or {})
-    d.setdefault("services", [])
-    d.setdefault("icp_summary", "")
-    d.setdefault("lead_signals", [])
-    d.setdefault("search_queries", [])
-    d.setdefault("exclude_terms", [])
-    d.setdefault("exclude_domains", [])
-    d.setdefault("outreach_angles", [])
-    try:
-        d["quality"] = float(d.get("quality", 0.0))
-    except Exception:
-        d["quality"] = 0.0
-    return d
-
-
 def _validate_brief(d: Dict[str, Any]) -> Tuple[bool, str]:
     if len(d.get("search_queries", [])) < 2:
         return False, "Not enough search queries generated — website had too little content to analyze."
@@ -46,7 +43,7 @@ def _validate_brief(d: Dict[str, Any]) -> Tuple[bool, str]:
 def analyze_company_brief(basis_text: str, website: Optional[str] = None) -> Dict[str, Any]:
     """
     Turn website text (or a free-form user prompt) into a structured campaign brief.
-    Uses Gemini 2.0 Flash via the shared llm_client.
+    Validated against the Brief schema (app/services/llm/schemas.py).
     """
     focused = _focus_content(basis_text or "")
 
@@ -89,9 +86,7 @@ Output ONLY this JSON object — nothing else:
   "quality": 0.0
 }}"""
 
-    content = call_llm(system, user, max_tokens=1500, temperature=0.0)
-    data = extract_json(content)
-    brief = _normalize_brief(data)
+    brief = run_task("brief", system, user, Brief, max_tokens=1500, fixture=BRIEF_FIXTURE).model_dump()
 
     valid, reason = _validate_brief(brief)
     brief["_validation_passed"] = valid

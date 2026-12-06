@@ -4,13 +4,13 @@ Every problem found, grouped and ranked. **Confirmed** = reproduced on 2026-12-0
 
 Severity: 🔴 fix before anyone else uses it · 🟠 breaks a feature · 🟡 quality / tech debt.
 
-## Fix status (updated 2026-12-06, end of Phase 1)
+## Fix status (updated 2026-12-06, Phase 2)
 
 | Status | IDs |
 |---|---|
-| **Fixed**, with a regression test where it can be tested | S1, S2, S3, S4, S5, S6, B1, B2, B3, B4, B6, B7, B9, B10, B11, B12, B14, B15, B16, F1, F2, F3, F4, F5, F8, D3, D6 |
+| **Fixed**, with a regression test where it can be tested | S1, S2, S3, S4, S5, S6, B1, B2, B3, B4, B6, B7, B9, B10, B11, B12, B14, B15, B16, F1, F2, F3, F4, F5, F8, D3, D4, D6 |
 | **Fixed, no automated test** | B8 (company domain resolution + real MX lookup), S8 (no DEBUG prints, `LOG_LEVEL`, webhook events store routing fields only, not raw payloads) |
-| **Open, planned** | S7 and F6, F7 (Phase 3: outreach), B5 and B13 (Phase 5: analytics and learning), D1, D2, D5 (Phase 6), D4 and D7 (Phase 2: discovery v2), F9, F10, F11 (small cleanups, any time) |
+| **Open, planned** | S7 and F6, F7 (Phase 3: outreach), B5 and B13 (Phase 5: analytics and learning), D1, D2, D5 (Phase 6), D7 (search source: waits on decision 3 in [10](10-revamp-roadmap.md)), F9, F10, F11 (small cleanups, any time) |
 
 The tables below keep the original findings as they were found.
 

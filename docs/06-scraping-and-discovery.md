@@ -2,7 +2,18 @@
 
 This is the part that decides whether Connecttr is useful. It's also the most fragile part, and the part with the most legal exposure.
 
-## Pipeline today
+## Pipeline since Phase 2
+
+Discovery is a background job (`services/discovery_jobs.py`), not a streaming request:
+
+1. `search_web()` runs each brief query (`SEARCH_PROVIDER`: Scrape.do Google by default). Results are de-duplicated by URL and saved to `lead_candidates` straight away.
+2. `lead_judge.judge_candidates()` sends them to the model in batches of 10. It decides `relevant`, intent score, person/role/company/domain and a supporting quote; quotes that aren't in the result text are dropped.
+3. Only relevant results with a score of at least 50 (top 40) go to email enrichment (step E below).
+4. The user reviews the saved candidates and imports the ones they pick into `leads`.
+
+Steps W → X and the enrichment chain below are unchanged; the substring score (S) is now only a fallback when the judge gives no verdict.
+
+## Pipeline before Phase 2
 
 ```mermaid
 flowchart TD

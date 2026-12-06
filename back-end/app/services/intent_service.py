@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pymongo import UpdateOne
 
 from app.db import get_leads_collection, get_campaigns_collection, get_database
-from app.services.perplexity_client import classify_intent
+from app.services.intent_classifier import classify_intent
 
 # Conf
 EMAILHUB_URL = os.getenv("EMAILHUB_URL", "http://localhost:8000")
