@@ -1,7 +1,5 @@
 import os, requests, uuid
-from dotenv import load_dotenv, find_dotenv
 
-load_dotenv(find_dotenv(filename="apiKey.env", usecwd=True))
 
 POSTMARK_TOKEN = os.getenv("POSTMARK_TOKEN")          # Server token
 POSTMARK_STREAM = os.getenv("POSTMARK_BROADCAST")     # e.g., "broadcast"

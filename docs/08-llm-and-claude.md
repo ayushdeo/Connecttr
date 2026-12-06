@@ -1,5 +1,7 @@
 # 8. LLM layer and the move to Claude
 
+> **Update (Phase 0):** `llm_client.call_llm` is now provider-agnostic (Gemini, DeepSeek, OpenRouter, Groq, OpenAI or any OpenAI-compatible URL), chosen with `LLM_PROVIDER`. Costs and setup: [11-llm-providers.md](11-llm-providers.md). The Claude design below is still an option for Phase 2 (Haiku 5.5 is in the same price band as the cheap models), and the structured-output, schema-per-task idea applies whichever provider you choose.
+
 ## Every LLM call today
 
 All of them go through `app/services/llm_client.call_llm(system, user, max_tokens, temperature)`, which posts to Gemini's OpenAI-compatible endpoint and returns text. Callers then regex out the first `{…}` with `extract_json`.

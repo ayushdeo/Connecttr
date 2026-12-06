@@ -18,13 +18,15 @@ flowchart LR
 
 ## Phase 0: Clean slate and local dev
 
-- [ ] Delete `back-end/data/`, root-level CSV/JSON artefacts, `Scraper_main.py`, `Intent.py`, `temp_placeholder.txt`, logs, `../test_*.py`, dead frontend files. Purge `back-end/data` and the CSVs from git history (`git filter-repo`) and force-push, since the repo is public (S6).
-- [ ] Rotate every key that has ever lived in `.env` / Render (Scrape.do was already rotated).
-- [ ] `back-end/.env.example` listing every variable from [07](07-deployment-and-config.md); delete `apiKey.env.example`; one loader (`pydantic-settings`) instead of scattered `os.getenv` and import-time reads.
-- [ ] `ENV=dev|prod`: in dev, `https_only`/`secure` off and `SameSite=Lax` (D3).
-- [ ] `docker-compose.yml` (MongoDB) + `make dev` / PowerShell script; `REACT_APP_API_BASE` defaults to localhost in dev.
-- [ ] **Bootstrap access** (F2): `BOOTSTRAP_ADMIN_EMAILS` lets listed emails sign in and get their own org. Decide whether self-serve signup is open (each new user gets their own org) or invite-only.
-- [ ] Pin `requirements.txt`; add `pytest`, `ruff`, `mongomock`; turn the audit smoke script into `tests/test_api_smoke.py`.
+- [x] Delete `back-end/data/`, root-level CSV/JSON artefacts, `Scraper_main.py`, `Intent.py`, `temp_placeholder.txt`, logs, `../test_*.py`, dead frontend files (`LandinIntro`, `DemoLeadsPage`, `screens/index.js`). Untrack `.claude/settings.local.json`; `.gitignore` now blocks `*.csv`, `*.log`, `.env*` and `back-end/data/`.
+- [ ] Purge `back-end/data` and the CSVs from git history (`git filter-repo`) and force-push, since the repo is public (S6). **Needs your go-ahead**: it rewrites every commit hash, and other clones must re-clone.
+- [ ] Rotate every key that has ever lived in `.env` / Render (Scrape.do was already rotated). **Yours to do** in each provider's dashboard.
+- [x] `back-end/.env.example` listing every variable; `apiKey.env.example` deleted; one loader (`app/core/config.py`, plain Python rather than pydantic-settings) that loads `.env` once and owns ENV, URLs, secrets, signup and cookie settings. Other modules move onto it as they're touched.
+- [x] Provider-agnostic LLM client (`LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL`), see [11](11-llm-providers.md).
+- [x] `ENV=dev|prod` (default prod): in dev, `https_only`/`secure` off and `SameSite=Lax` (D3). Prod refuses to start with default or short secrets (S5). Logout clears cookies with matching flags (F3). DEBUG prints removed from auth, log level from `LOG_LEVEL`.
+- [x] `docker-compose.yml` (MongoDB) + `scripts/dev.ps1`; `REACT_APP_API_BASE` defaults to localhost under `npm start`.
+- [x] **Bootstrap access** (F2): `BOOTSTRAP_ADMIN_EMAILS` lets listed emails sign in and get their own org; `SIGNUP_MODE=invite|open` switches self-serve signup. Rejected users land on `/login?error=invite_only` with a readable message.
+- [x] Pin `requirements.txt` + `.python-version`; `requirements-dev.txt` with `pytest`, `ruff`, `mongomock`; `tests/test_api_smoke.py`, `test_config.py`, `test_auth_signup.py` (known bugs recorded as strict `xfail`); GitHub Actions CI (backend tests + frontend build). Also fixed B12 (`/campaigns/health` shadowed).
 
 **Done when:** a fresh clone runs locally with one command, you can log in with Google, and tests run in CI.
 
@@ -92,5 +94,5 @@ flowchart LR
 2. **Signup**: open self-serve vs invite-only beta.
 3. **Lead sources**: comfortable relying on Claude web search + licensed APIs, or do you want to keep Scrape.do/Google as a fallback despite the ToS risk?
 4. **Email finding**: which paid enrichment/verification provider, if any (affects per-lead cost).
-5. **Model budget**: stay on Opus 5.5 everywhere, or test Haiku 5.5 for high-volume classification once the eval exists.
+5. **Model budget**: pick a provider from [11](11-llm-providers.md). Gemini's free tier is the default for development; choose the paid provider once the eval exists.
 6. **Who it's for first**: the old data shows two very different ICPs (photography studios and AI consultancies). Picking one target customer makes prompt tuning and evals much easier.

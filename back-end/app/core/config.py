@@ -1,0 +1,92 @@
+# app/core/config.py
+# The one place the backend loads its environment.
+#
+# Import this module before anything that reads os.environ at import time
+# (app.main does it first). Values are read once; existing os.getenv() calls
+# elsewhere keep working because load_dotenv() fills os.environ.
+#
+# ENV=dev  -> localhost defaults, non-secure Lax cookies, insecure secrets allowed
+# ENV=prod -> (default) secure cross-site cookies, startup fails on default secrets
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BACKEND_DIR / ".env")
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    return os.getenv(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _list(name: str) -> list[str]:
+    return [v.strip().lower() for v in os.getenv(name, "").split(",") if v.strip()]
+
+
+# --- Environment -------------------------------------------------------------
+# Default is prod so a deploy that forgets ENV never gets dev-grade cookies.
+ENV = os.getenv("ENV", "prod").strip().lower()
+IS_PROD = ENV != "dev"
+
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN") or ("" if IS_PROD else "http://localhost:3000")
+BACKEND_PUBLIC_URL = os.getenv("BACKEND_PUBLIC_URL") or ("" if IS_PROD else "http://localhost:8000")
+# Make the defaults visible to modules that still call os.getenv directly.
+os.environ.setdefault("FRONTEND_ORIGIN", FRONTEND_ORIGIN)
+os.environ.setdefault("BACKEND_PUBLIC_URL", BACKEND_PUBLIC_URL)
+
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO" if IS_PROD else "DEBUG").upper()
+
+# --- Secrets -----------------------------------------------------------------
+_DEFAULT_SECRET_KEY = "supersecretkey_change_me_in_production"
+_DEFAULT_API_SECRET = "change_me_in_prod"
+SECRET_KEY = os.getenv("SECRET_KEY") or _DEFAULT_SECRET_KEY
+API_SECRET = os.getenv("API_SECRET") or _DEFAULT_API_SECRET
+
+# --- Access / signup ---------------------------------------------------------
+# SIGNUP_MODE=invite : only invited emails (and BOOTSTRAP_ADMIN_EMAILS) can join
+# SIGNUP_MODE=open   : anyone with a Google account gets their own organization
+SIGNUP_MODE = os.getenv("SIGNUP_MODE", "invite").strip().lower()
+BOOTSTRAP_ADMIN_EMAILS = _list("BOOTSTRAP_ADMIN_EMAILS")
+
+
+def can_self_signup(email: str | None) -> bool:
+    """True if a user with no invite may create their own organization."""
+    if not email:
+        return False
+    return SIGNUP_MODE == "open" or email.strip().lower() in BOOTSTRAP_ADMIN_EMAILS
+
+
+# --- Cookies -----------------------------------------------------------------
+# Prod: frontend and API are on different sites, so cookies must be
+# SameSite=None; Secure. Dev runs on http://localhost, where Lax works and
+# Secure cookies would be dropped by some browsers.
+def auth_cookie_kwargs() -> dict:
+    if IS_PROD:
+        return {"httponly": True, "secure": True, "samesite": "none"}
+    return {"httponly": True, "secure": False, "samesite": "lax"}
+
+
+ACCESS_COOKIE_MAX_AGE = 30 * 60
+REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
+
+
+# --- Startup checks ----------------------------------------------------------
+def check_startup() -> None:
+    """Fail fast in prod on missing or default settings."""
+    if not IS_PROD:
+        return
+    problems = []
+    if not FRONTEND_ORIGIN:
+        problems.append("FRONTEND_ORIGIN is not set")
+    if not BACKEND_PUBLIC_URL:
+        problems.append("BACKEND_PUBLIC_URL is not set")
+    if SECRET_KEY == _DEFAULT_SECRET_KEY or len(SECRET_KEY) < 32:
+        problems.append("SECRET_KEY is unset, the default, or shorter than 32 characters")
+    if API_SECRET == _DEFAULT_API_SECRET:
+        problems.append("API_SECRET is unset or the default")
+    if problems:
+        raise RuntimeError(
+            "Refusing to start with ENV=prod: " + "; ".join(problems)
+            + ". Set them, or set ENV=dev for local development."
+        )

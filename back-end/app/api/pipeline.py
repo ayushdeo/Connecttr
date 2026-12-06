@@ -6,7 +6,7 @@ from app.services.intent_service import run_intent_pipeline
 
 router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 
-API_SECRET = os.getenv("API_SECRET", "change_me_in_prod")
+from app.core.config import API_SECRET  # validated at startup in prod
 
 
 def verify_api_key(x_api_key: str = Header(None)):

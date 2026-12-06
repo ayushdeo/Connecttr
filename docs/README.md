@@ -16,6 +16,7 @@ This folder documents Connecttr as the code stands on 2026-12-05 (commit `468029
 | 8 | [LLM layer and the move to Claude](08-llm-and-claude.md) | Every LLM call, and the plan to run them on the Claude API |
 | 9 | [Issues audit](09-issues-audit.md) | Every bug and risk found, ranked, with file:line and how it was confirmed |
 | 10 | [Revamp roadmap](10-revamp-roadmap.md) | The 0 → 100 plan, phase by phase |
+| 11 | [Cheap LLM providers](11-llm-providers.md) | Which provider to plug in, what it costs per campaign, how to switch |
 
 ## Older material
 

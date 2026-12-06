@@ -2,35 +2,24 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 import os, logging, sys
-from dotenv import load_dotenv
+
+# Load .env and settings before any module that reads os.environ at import.
+from app.core import config
+config.check_startup()
 
 # ── Logging: emit to stdout so Render captures every line ──────────────────
 logging.basicConfig(
     stream=sys.stdout,
-    level=logging.DEBUG,
+    level=config.LOG_LEVEL,
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
     force=True,
 )
-# Quiet noisy third-party loggers; keep our "nexus" logger at DEBUG
+# Quiet noisy third-party loggers
 for _noisy in ("urllib3", "httpcore", "httpx", "botocore", "boto3", "pymongo", "pymongo.topology", "pymongo.connection", "pymongo.serverMonitor"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
-logging.getLogger("nexus").setLevel(logging.DEBUG)
+logging.getLogger("nexus").setLevel(config.LOG_LEVEL)
 
-# Explicitly load the .env file
-env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env')
-load_dotenv(env_path)
-
-# --- Environment Safety Check ---
-# In production, we MUST have these set. Fail fast if missing.
-BACKEND_PUBLIC_URL = os.getenv("BACKEND_PUBLIC_URL")
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN")
-
-if not BACKEND_PUBLIC_URL or not FRONTEND_ORIGIN:
-    # Only raise error if we are not in a local dev environment or if we want strict production mode.
-    # Given the requirement "Fail startup if missing", we raise it.
-    # You might want to skip this check if running locally for dev, but the prompt says 
-    # "Final production hardening... Require these env vars... Fail startup if missing"
-    raise RuntimeError("CRITICAL: Missing BACKEND_PUBLIC_URL or FRONTEND_ORIGIN environment variables.")
+FRONTEND_ORIGIN = config.FRONTEND_ORIGIN
 
 
 from app.api.campaigns import router as campaigns_router
@@ -68,13 +57,13 @@ FRONTEND_ORIGINS = [
 ALLOWED_ORIGINS = [o for o in FRONTEND_ORIGINS if o]
 
 from starlette.middleware.sessions import SessionMiddleware
-from app.core.security import SECRET_KEY
+from app.core.config import SECRET_KEY
 
 # Ensure SessionMiddleware is secure
 app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
-    https_only=True,     # Strictly HTTPS
+    https_only=config.IS_PROD,  # HTTPS-only outside local dev
     same_site="lax",     # or "none" if cross-site, but usually 'lax' is safer for top-level nav unless specific cross-site needs
     max_age=3600
 )
@@ -88,6 +77,11 @@ app.add_middleware(
 )
 
 # --- Routers ---
+# Registered before the campaign routers so /campaigns/{cid} doesn't shadow it.
+@app.get("/campaigns/health")
+def campaigns_health():
+    return {"ok": True, "scope": "campaigns"}
+
 app.include_router(campaigns_router)
 app.include_router(campaign_store_router)
 app.include_router(emailhub_router)
@@ -113,7 +107,3 @@ def root():
 @app.get("/health")
 def health():
     return {"ok": True}
-
-@app.get("/campaigns/health")
-def campaigns_health():
-    return {"ok": True, "scope": "campaigns"}

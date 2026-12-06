@@ -5,7 +5,7 @@ from passlib.context import CryptContext
 import os
 
 # Configuration
-SECRET_KEY = os.getenv("SECRET_KEY", "supersecretkey_change_me_in_production")
+from app.core.config import SECRET_KEY  # validated at startup in prod
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30 * 24 * 60  # 30 days for MVP
 

@@ -11,12 +11,33 @@ from jose import jwt, JWTError
 from datetime import datetime, timedelta
 
 
+import logging
+from app.core import config
+
+log = logging.getLogger("nexus")
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _frontend() -> str:
+    return (config.FRONTEND_ORIGIN or "").rstrip("/")
+
+
+def _set_auth_cookies(response, access_token: str, refresh_token: str) -> None:
+    kw = config.auth_cookie_kwargs()
+    response.set_cookie(key="access_token", value=access_token, max_age=config.ACCESS_COOKIE_MAX_AGE, **kw)
+    response.set_cookie(key="refresh_token", value=refresh_token, max_age=config.REFRESH_COOKIE_MAX_AGE, **kw)
+
+
+def _clear_auth_cookies(response) -> None:
+    # delete_cookie must repeat SameSite/Secure or browsers may keep the cookie (F3)
+    kw = config.auth_cookie_kwargs()
+    for key in ("access_token", "refresh_token"):
+        response.delete_cookie(key, secure=kw["secure"], samesite=kw["samesite"], httponly=True)
 
 # --- OAuth Setup ---
 # Authlib requires a config backend, we can use os.environ via Starlette Config
-config = Config(environ=os.environ)
-oauth = OAuth(config)
+_oauth_env = Config(environ=os.environ)
+oauth = OAuth(_oauth_env)
 
 oauth.register(
     name='google',
@@ -45,8 +66,6 @@ async def login_google(request: Request):
         raise HTTPException(status_code=500, detail="BACKEND_PUBLIC_URL not configured")
     
     redirect_uri = f"{backend_url.rstrip('/')}/auth/callback/google"
-    print(f"DEBUG: Redirecting to Google with callback: {redirect_uri}")
-    print(f"DEBUG: GOOGLE_CLIENT_ID: {os.getenv('GOOGLE_CLIENT_ID')}")
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
@@ -70,14 +89,11 @@ async def auth_callback_google(request: Request):
         user_info = token.get('userinfo')
         
         if not user_info:
-            print("DEBUG: Fetching userinfo manually if missing")
             user_info = await oauth.google.userinfo(token=token)
 
     except Exception as e:
-        print(f"OAuth Error: {e}")
-        return RedirectResponse(
-            url=f"{os.getenv('FRONTEND_ORIGIN')}/login?error=oauth_failed"
-        )
+        log.warning("OAuth callback failed: %s", e)
+        return RedirectResponse(url=f"{_frontend()}/login?error=oauth_failed")
     
     # 2. Extract Data
     email = user_info.get("email")
@@ -133,14 +149,20 @@ async def auth_callback_google(request: Request):
             "expires_at": {"$gt": datetime.utcnow()}
         })
         
-        if not invite:
-            # REJECT
-            return JSONResponse(status_code=403, content={"error": "Access is invite-only. Please contact an administrator."})
-            
-        # Accept Invite
-        org_id = invite["org_id"]
-        role = invite["role"]
-        
+        if not invite and not config.can_self_signup(email):
+            # Not invited: send the browser back to the app, not to a JSON page (F2)
+            return RedirectResponse(url=f"{_frontend()}/login?error=invite_only")
+
+        if invite:
+            org_id = invite["org_id"]
+            role = invite["role"]
+        else:
+            # Bootstrap admin or open signup: the user gets their own organization.
+            # owner_id is filled in once the user row exists.
+            new_org = Organization(name=f"{name}'s Org" if name else "My Organization", owner_id="")
+            org_id = str(orgs_coll.insert_one(new_org.dict(exclude={"id"})).inserted_id)
+            role = "owner"
+
         # Create User
         user_data = {
             "email": email,
@@ -154,20 +176,24 @@ async def auth_callback_google(request: Request):
         }
         res_user = users_coll.insert_one(user_data)
         user_id = str(res_user.inserted_id)
-        
-        # Update Invite Status
-        invites_coll.update_one(
-            {"_id": invite["_id"]},
-            {"$set": {"status": "accepted", "accepted_at": datetime.utcnow()}}
-        )
-        
-        # Audit Log
+
+        if invite:
+            invites_coll.update_one(
+                {"_id": invite["_id"]},
+                {"$set": {"status": "accepted", "accepted_at": datetime.utcnow()}}
+            )
+            audit_action, audit_meta = "invite_accepted", {"invite_id": str(invite["_id"])}
+        else:
+            from bson import ObjectId
+            orgs_coll.update_one({"_id": ObjectId(org_id)}, {"$set": {"owner_id": user_id}})
+            audit_action, audit_meta = "self_signup", {"mode": config.SIGNUP_MODE}
+
         get_audit_collection().insert_one({
             "org_id": org_id,
             "user_id": user_id,
-            "action": "invite_accepted",
+            "action": audit_action,
             "resource": "auth",
-            "metadata": {"invite_id": str(invite["_id"])},
+            "metadata": audit_meta,
             "timestamp": datetime.utcnow()
         })
 
@@ -196,25 +222,7 @@ async def auth_callback_google(request: Request):
          
     response = RedirectResponse(url=f"{frontend_url.rstrip('/')}/email-hub")
     
-    # STRICT COOKIES
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=True, 
-        samesite="none",
-        max_age=30 * 60 # Short lived access token (e.g. 30 mins)
-    )
-    
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=30 * 24 * 60 * 60
-    )
-    
+    _set_auth_cookies(response, access_token, refresh_token)
     return response
 
 @router.post("/refresh")
@@ -230,8 +238,7 @@ async def refresh_token_endpoint(request: Request):
     if not session:
         # Potential reuse detection could go here (if using rotating families)
         response = JSONResponse(content={"message": "Invalid session"}, status_code=401)
-        response.delete_cookie("access_token")
-        response.delete_cookie("refresh_token")
+        _clear_auth_cookies(response)
         return response
         
     # Rotate Token
@@ -247,30 +254,7 @@ async def refresh_token_endpoint(request: Request):
     new_access_token = create_access_token(subject=user_id)
     
     response = JSONResponse(content={"message": "Token refreshed"})
-    response.set_cookie(
-        key="access_token",
-        value=new_access_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=30 * 60 
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=new_refresh_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=30 * 24 * 60 * 60
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=new_refresh_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=30 * 24 * 60 * 60
-    )
+    _set_auth_cookies(response, new_access_token, new_refresh_token)
     return response
 
 @router.get("/me")
@@ -289,8 +273,7 @@ async def logout(request: Request):
         get_sessions_collection().delete_one({"refresh_token_hash": token_hash})
         
     response = JSONResponse(content={"message": "Logged out"})
-    response.delete_cookie("access_token")
-    response.delete_cookie("refresh_token")
+    _clear_auth_cookies(response)
     return response
 
 # Removed get_current_user implementation from here as it is now in deps.py

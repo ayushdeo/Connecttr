@@ -6,59 +6,65 @@
 - **Database**: MongoDB Atlas.
 - There's no `render.yaml`, Dockerfile, Procfile, CI workflow or pinned Python version. Deployment config lives only in the Render dashboard, so it can't be reviewed or reproduced.
 
-## Environment variables (complete list from the code)
+## Environment variables
+
+`back-end/.env.example` lists every variable with comments. `app/core/config.py` loads `back-end/.env` once, before anything else imports, and holds the settings that decide security behaviour. Other modules still read `os.getenv` directly; moving them into `config.py` happens as each module is touched.
 
 | Variable | Required | Used in | Notes |
 |---|---|---|---|
-| `BACKEND_PUBLIC_URL` | **yes** (app won't start) | main, auth | OAuth callback = `{this}/auth/callback/google` |
-| `FRONTEND_ORIGIN` | **yes** (app won't start) | main (CORS), auth redirect, invite links | Exactly one origin, no trailing slash |
-| `MONGO_URI` | yes | db | |
-| `MONGO_DB_NAME` | no | db | default `kodingbolte_db` |
-| `SECRET_KEY` | **must set** | JWT + session cookie | Insecure default if unset |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | auth | Google Cloud OAuth client; add the callback URL as an authorised redirect |
-| `GOOGLE_AI_API_KEY` | yes (today) | llm_client | Gemini; replaced by `ANTHROPIC_API_KEY` after migration |
-| `GOOGLE_AI_MODEL` | no | llm_client | default `gemini-2.0-flash` |
-| `REQUEST_TIMEOUT_SECONDS` | no | llm_client | default 30 |
+| `ENV` | prod: no (default) | config | `dev` = localhost defaults, `Secure`-less `SameSite=Lax` cookies, default secrets allowed. Unset = `prod` |
+| `LOG_LEVEL` | no | main | default `INFO` in prod, `DEBUG` in dev |
+| `BACKEND_PUBLIC_URL` | prod | config, auth | OAuth callback = `{this}/auth/callback/google`. Dev default `http://localhost:8000` |
+| `FRONTEND_ORIGIN` | prod | config (CORS), auth redirect, invite links | One origin, no trailing slash. Dev default `http://localhost:3000` |
+| `MONGO_URI` | yes | db | `mongodb://localhost:27017` with `docker compose up -d mongo` |
+| `MONGO_DB_NAME` | no | db | default `kodingbolte_db` (the existing production DB); `.env.example` uses `connecttr_dev` |
+| `SECRET_KEY` | prod | JWT + session cookie | **Prod refuses to start** if unset, the old default, or under 32 characters |
+| `API_SECRET` | prod | pipeline | **Prod refuses to start** if unset or the old default |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | auth | Google Cloud OAuth client; add `{BACKEND_PUBLIC_URL}/auth/callback/google` as an authorised redirect |
+| `SIGNUP_MODE` | no | auth | `invite` (default): invited emails only. `open`: anyone gets their own org |
+| `BOOTSTRAP_ADMIN_EMAILS` | first run | auth | Comma-separated; these emails sign in without an invite and get their own org as owner |
+| `LLM_PROVIDER` | yes | llm_client | `gemini`, `deepseek`, `openrouter`, `groq`, `openai`, `custom`. See [11](11-llm-providers.md) |
+| `LLM_API_KEY` | yes (except custom) | llm_client | Key for the chosen provider |
+| `LLM_MODEL` | no | llm_client | Overrides the provider default |
+| `LLM_BASE_URL` | custom only | llm_client | Any OpenAI-compatible `/v1` URL, e.g. Ollama |
+| `LLM_MIN_OUTPUT_TOKENS` | no | llm_client | default 2048; floor so reasoning models don't run out of tokens before answering |
+| `GOOGLE_AI_API_KEY`, `GOOGLE_AI_MODEL` | legacy | llm_client | Still honoured: if `LLM_PROVIDER` is unset they select Gemini |
+| `REQUEST_TIMEOUT_SECONDS` | no | llm_client | default 60 |
 | `SCRAPEDO_TOKEN` | yes for discovery | web_extractor, lead_discovery | |
 | `HUNTER_API_KEY` | no | contact_enricher | |
 | `POSTMARK_TOKEN`, `POSTMARK_BROADCAST`, `INBOUND_DOMAIN` | yes for sending | postmark_client | Read at import; restart after changing |
 | `POSTMARK_FROM_EMAIL` | no | orgs (invites) | default `support@connecttr.com` |
-| `API_SECRET` | **must set** | pipeline | default `change_me_in_prod` |
 | `EXPERIMENT_MODE` | no | email_hub | `production` / `research` |
 | `LEARNING_MODE`, `LEARNING_RATE`, `LEARN_MIN_EVENTS` | no | learning | |
+| `EMAILHUB_URL` | no | intent_service | default `http://localhost:8000` |
 | `RENDER` | set by Render | main | turns on HSTS |
-| `EMAILHUB_URL`, `PERPLEXITY_API_KEY` | dead | old scripts, `apiKey.env.example` | Remove |
-| `REACT_APP_API_BASE` | yes (frontend build) | config.js | Falls back to the production URL, so a local frontend talks to prod by default |
+| `REACT_APP_API_BASE` | no | front-end config.js | Unset: `http://localhost:8000` under `npm start`, the Render URL in production builds |
 
-`apiKey.env.example` lists only three of these, and two are dead. The roadmap replaces it with a full `back-end/.env.example`.
+> **Before the next Render deploy:** set `ENV=prod` (or leave it unset), and make sure `SECRET_KEY` is at least 32 characters and `API_SECRET` is set. Otherwise the backend refuses to start. Replace `GOOGLE_AI_API_KEY` with `LLM_PROVIDER` + `LLM_API_KEY` when convenient; the old name still works.
 
 ## External accounts needed
 
-Google Cloud (OAuth client), MongoDB Atlas, an LLM provider (→ Anthropic), Scrape.do (optional after the revamp), Hunter.io (optional), Postmark (or a replacement) with a verified sending domain and an inbound domain whose MX points at Postmark, Render.
+Google Cloud (OAuth client), MongoDB (Atlas in prod, Docker locally), one LLM provider ([11](11-llm-providers.md)), Scrape.do (optional after the revamp), Hunter.io (optional), Postmark (or a replacement) with a verified sending domain and an inbound domain whose MX points at Postmark, Render.
 
-## Running locally today (and why it's painful)
+## Running locally
+
+Needs Python 3.13, Node 22 and Docker (for MongoDB; or point `MONGO_URI` at Atlas and pass `-NoMongo`).
+
+```powershell
+Copy-Item back-end\.env.example back-end\.env   # then fill in Google OAuth, LLM key, BOOTSTRAP_ADMIN_EMAILS
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1
+```
+
+The script starts MongoDB, creates `back-end/.venv` and `front-end/node_modules` if missing, and opens the backend (`:8000`) and frontend (`:3000`) in two windows. Sign in with an email listed in `BOOTSTRAP_ADMIN_EMAILS`; it gets its own organization.
+
+Tests (no network, in-memory MongoDB):
 
 ```powershell
 cd back-end
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-# create back-end\.env with at least:
-#   BACKEND_PUBLIC_URL=http://localhost:8000
-#   FRONTEND_ORIGIN=http://localhost:3000
-#   MONGO_URI=...  SECRET_KEY=...  GOOGLE_CLIENT_ID=...  GOOGLE_CLIENT_SECRET=...  GOOGLE_AI_API_KEY=...
-.venv\Scripts\uvicorn app.main:app --reload --port 8000
+.venv\Scripts\python -m pytest -q
 ```
 
-```powershell
-cd front-end
-npm ci
-$env:REACT_APP_API_BASE="http://localhost:8000"; npm start
-```
-
-What breaks locally:
-1. **Google login over plain http depends on the browser.** `SessionMiddleware(https_only=True)` marks the OAuth-state cookie `Secure`, and the auth cookies are `secure=True; samesite=none`. Chrome treats `localhost` as secure and keeps them. Browsers that don't will drop the state cookie, and the callback fails with a state mismatch (**D3**). Make these flags depend on an `ENV=dev|prod` setting.
-2. **You can't get in as a new user.** You need to insert a user (with `org_id`) or a pending invite for your email into MongoDB first (**F2**).
-3. There's no seed data, no Docker Compose for MongoDB, and no mock mode for the LLM or the scraper.
+Tests marked `xfail` record known bugs from [09](09-issues-audit.md). When a fix lands, the test passes, strict xfail fails the run, and you remove the mark.
 
 ## Production auth across two domains
 
@@ -69,8 +75,6 @@ The frontend and API are on different sites (static host vs `connecttr.onrender.
 ## Render free-tier notes
 Free web services sleep when idle, and the first request afterwards takes a while. Long discovery streams in one request are risky behind the proxy. The roadmap moves discovery to background jobs. Keep `--workers` small. The app holds no in-process state except the rate-limiter memory, which isn't shared between workers.
 
-## Target deployment (roadmap Phase 0/5)
-- `render.yaml` blueprint: one web service (backend, pinned Python), one static site, env var groups, health check `/health`.
-- `docker-compose.yml` for local: MongoDB + backend + frontend.
-- GitHub Actions: backend `pytest` + `ruff`, frontend build + tests on every PR.
-- Custom domain with `app.` / `api.` subdomains.
+## Target deployment (roadmap Phase 6)
+- Done in Phase 0: `docker-compose.yml` (MongoDB), `scripts/dev.ps1`, pinned `requirements.txt` + `.python-version`, GitHub Actions (`.github/workflows/ci.yml`: backend pytest + ruff syntax check, frontend build).
+- Still to do: `render.yaml` blueprint (backend web service, static site, env var groups, health check `/health`), frontend tests in CI, custom domain with `app.` / `api.` subdomains.
