@@ -13,3 +13,13 @@ back-end/app/data/*.csv
 Thumbs.db
 .vscode/
 .idea/
+
+# local tool settings, logs and scraped exports never belong in git
+.claude/settings.local.json
+.claude/worktrees/
+*.log
+back-end/data/
+*.csv
+.env
+.env.*
+!.env.example
