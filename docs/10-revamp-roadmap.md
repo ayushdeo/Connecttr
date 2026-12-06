@@ -19,7 +19,7 @@ flowchart LR
 ## Phase 0: Clean slate and local dev
 
 - [x] Delete `back-end/data/`, root-level CSV/JSON artefacts, `Scraper_main.py`, `Intent.py`, `temp_placeholder.txt`, logs, `../test_*.py`, dead frontend files (`LandinIntro`, `DemoLeadsPage`, `screens/index.js`). Untrack `.claude/settings.local.json`; `.gitignore` now blocks `*.csv`, `*.log`, `.env*` and `back-end/data/`.
-- [ ] Purge `back-end/data` and the CSVs from git history (`git filter-repo`) and force-push, since the repo is public (S6). **Needs your go-ahead**: it rewrites every commit hash, and other clones must re-clone.
+- [x] Purged `back-end/data` and the CSVs from git history on all branches and force-pushed (S6; it was test data, so this was cleanup, not a data incident).
 - [ ] Rotate every key that has ever lived in `.env` / Render (Scrape.do was already rotated). **Yours to do** in each provider's dashboard.
 - [x] `back-end/.env.example` listing every variable; `apiKey.env.example` deleted; one loader (`app/core/config.py`, plain Python rather than pydantic-settings) that loads `.env` once and owns ENV, URLs, secrets, signup and cookie settings. Other modules move onto it as they're touched.
 - [x] Provider-agnostic LLM client (`LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL`), see [11](11-llm-providers.md).

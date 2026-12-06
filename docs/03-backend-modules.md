@@ -123,7 +123,7 @@ Pydantic v1-style `Config` (deprecation warnings on v2). `UserBase.role` default
 | `Scraper_main.py` | Original v0 scraper; **does network calls and DB writes at import time** | Delete |
 | `Intent.py` | Original v0 intent script (Perplexity) | Delete |
 | `migration_dry_run.py`, `audit_dry_run_simulation.py`, `*.json`, `*.csv`, `test_failure.log`, `temp_placeholder.txt` | Generated artefacts and scratch | Delete |
-| `data/*.json, *.csv` | Old file-based store **with ~180 scraped real email addresses**, in a public repo (**S6**) | Delete and purge from history |
+| `data/*.json, *.csv` | Old file-based store with test leads from the owner's own runs (**S6**) | Deleted and purged from history (Phase 0) |
 | `../test_extractor.py`, `../test_postmark_integration.py`, `../test_output.txt` | Ad-hoc scripts; the Postmark one imports functions that no longer exist | Delete or turn into tests |
 | `tests/` | 4 tests: constants, a mock registry, the variant toggle | Replace with real tests |
 | `requirements.txt` | Unpinned (except markdownify) | Pin versions |
