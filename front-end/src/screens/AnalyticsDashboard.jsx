@@ -7,10 +7,10 @@ import {
     MousePointer2,
     MessageSquare,
     ArrowUpRight,
-    ArrowDownRight,
     Database,
     Loader2
 } from 'lucide-react';
+import { apiFetch } from "../utils/apiFetch";
 
 export default function AnalyticsDashboard({ onNavigate }) {
     const [campaigns, setCampaigns] = useState([]);
@@ -23,8 +23,8 @@ export default function AnalyticsDashboard({ onNavigate }) {
             setLoadingDb(true);
             try {
                 const [campRes, leadRes] = await Promise.all([
-                    fetch(`${API}/campaigns`, { credentials: 'include' }),
-                    fetch(`${API}/emailhub/leads`, { credentials: 'include' })
+                    apiFetch(`${API}/campaigns`, { credentials: 'include' }),
+                    apiFetch(`${API}/emailhub/leads`, { credentials: 'include' })
                 ]);
                 if (campRes.ok) setCampaigns(await campRes.json());
                 if (leadRes.ok) setLeads(await leadRes.json());
@@ -48,158 +48,100 @@ export default function AnalyticsDashboard({ onNavigate }) {
         }
     };
 
+    // Every number below is computed from this org's leads (F8: no mock data)
+    const stats = computeStats(filteredLeads);
+    const campaignRows = campaigns
+        .map(c => ({ id: c.id, name: c.name, ...computeStats(leads.filter(l => l.campaign_id === c.id)) }))
+        .filter(r => r.found > 0)
+        .sort((a, b) => b.contacted - a.contacted || b.found - a.found)
+        .slice(0, 5);
+    const trend = leadsPerDay(filteredLeads, 28);
+    const trendMax = Math.max(1, ...trend.map(d => d.count));
+
     return (
         <div className="flex flex-col p-8 gap-8 min-h-screen text-mist font-sans max-w-7xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500">
 
             {/* Header */}
             <div>
                 <h1 className="text-3xl font-bold text-mist mb-2">Analytics</h1>
-                <p className="text-soft-violet text-lg">Performance insights and campaign metrics.</p>
+                <p className="text-soft-violet text-lg">
+                    {selectedCampaignId ? "Numbers for the selected campaign." : "Numbers across all your campaigns."}
+                </p>
             </div>
 
             {/* KPI Summary Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                <StatCard
-                    label="Leads Found"
-                    value="1,248"
-                    delta="+12%"
-                    trend="up"
-                    icon={<Users size={18} className="text-royal-amethyst" />}
-                />
-                <StatCard
-                    label="Emails Sent"
-                    value="843"
-                    delta="+5%"
-                    trend="up"
-                    icon={<Mail size={18} className="text-lilac-mist" />}
-                />
-                <StatCard
-                    label="Open Rate"
-                    value="42.3%"
-                    delta="-2%"
-                    trend="down"
-                    icon={<MousePointer2 size={18} className="text-soft-violet" />}
-                />
-                <StatCard
-                    label="Response Rate"
-                    value="8.5%"
-                    delta="+1.2%"
-                    trend="up"
-                    icon={<MessageSquare size={18} className="text-emerald-400" />}
-                />
+                <StatCard label="Leads Found" value={loadingDb ? "…" : stats.found}
+                    icon={<Users size={18} className="text-royal-amethyst" />} />
+                <StatCard label="Leads Contacted" value={loadingDb ? "…" : stats.contacted}
+                    icon={<Mail size={18} className="text-lilac-mist" />} />
+                <StatCard label="Open Rate" value={loadingDb ? "…" : pct(stats.opened, stats.contacted)}
+                    hint={stats.contacted ? `${stats.opened} of ${stats.contacted} contacted` : "Not enough data yet"}
+                    icon={<MousePointer2 size={18} className="text-soft-violet" />} />
+                <StatCard label="Reply Rate" value={loadingDb ? "…" : pct(stats.replied, stats.contacted)}
+                    hint={stats.contacted ? `${stats.replied} of ${stats.contacted} contacted` : "Not enough data yet"}
+                    icon={<MessageSquare size={18} className="text-emerald-400" />} />
             </div>
 
             {/* Trends Section */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Lead Growth Chart Placeholder */}
                 <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 flex flex-col h-80">
                     <div className="flex justify-between items-center mb-6">
-                        <h3 className="text-lg font-semibold text-mist">Lead Generation Trend</h3>
+                        <h3 className="text-lg font-semibold text-mist">Leads Added</h3>
                         <span className="text-xs text-soft-violet bg-overlay/5 px-2 py-1 rounded-md">Last 28 days</span>
                     </div>
-                    {/* Mock Chart Visual */}
-                    <div className="flex-1 flex items-end justify-between gap-2 px-2 pb-2">
-                        {[35, 45, 30, 60, 75, 50, 65, 80, 55, 70, 90, 85].map((h, i) => (
-                            <div
-                                key={i}
-                                className="w-full bg-royal-amethyst/30 hover:bg-royal-amethyst/60 transition-colors rounded-t-sm relative group"
-                                style={{ height: `${h}%` }}
-                            >
-                                {/* Tooltip on hover */}
-                                <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-ink text-mist text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-overlay/10 pointer-events-none">
-                                    {h} Leads
-                                </div>
+                    {trend.every(d => d.count === 0) ? (
+                        <EmptyState text="No leads added in the last 28 days." />
+                    ) : (
+                        <>
+                            <div className="flex-1 flex items-end justify-between gap-1 px-2 pb-2">
+                                {trend.map((d) => (
+                                    <div key={d.label}
+                                        className="w-full bg-royal-amethyst/30 hover:bg-royal-amethyst/60 transition-colors rounded-t-sm relative group"
+                                        style={{ height: `${Math.max(2, (d.count / trendMax) * 100)}%` }}>
+                                        <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-ink text-mist text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-overlay/10 pointer-events-none">
+                                            {d.label}: {d.count}
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
-                        ))}
-                    </div>
-                    <div className="border-t border-overlay/5 mt-2 pt-2 flex justify-between text-xs text-soft-violet">
-                        <span>Nov 01</span>
-                        <span>Nov 15</span>
-                        <span>Nov 30</span>
-                    </div>
+                            <div className="border-t border-overlay/5 mt-2 pt-2 flex justify-between text-xs text-soft-violet">
+                                <span>{trend[0].label}</span>
+                                <span>{trend[trend.length - 1].label}</span>
+                            </div>
+                        </>
+                    )}
                 </div>
 
-                {/* Email Performance Chart Placeholder */}
                 <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 flex flex-col h-80">
-                    <div className="flex justify-between items-center mb-6">
-                        <h3 className="text-lg font-semibold text-mist">Email Engagement</h3>
-                        <span className="text-xs text-soft-violet bg-overlay/5 px-2 py-1 rounded-md">Last 28 days</span>
-                    </div>
-                    {/* Mock Line Chart Visual */}
-                    <div className="flex-1 relative flex items-center justify-center border-l border-b border-overlay/10">
-                        <div className="absolute inset-0 flex items-center justify-center text-soft-violet/50">
-                            <span className="animate-pulse">Chart Data Loading...</span>
+                    <h3 className="text-lg font-semibold text-mist mb-6">Outreach Funnel</h3>
+                    {stats.found === 0 ? (
+                        <EmptyState text="Run a campaign to see your funnel." />
+                    ) : (
+                        <div className="space-y-5 flex flex-col justify-center flex-1">
+                            <FunnelBar label="Found" count={stats.found} total={stats.found} color="bg-lilac-mist" />
+                            <FunnelBar label="Contacted" count={stats.contacted} total={stats.found} color="bg-soft-violet" />
+                            <FunnelBar label="Opened" count={stats.opened} total={stats.found} color="bg-royal-amethyst/70" />
+                            <FunnelBar label="Replied" count={stats.replied} total={stats.found} color="bg-royal-amethyst" />
+                            <FunnelBar label="Bounced" count={stats.bounced} total={stats.found} color="bg-rose-400/70" />
                         </div>
-                        {/* Decorative line sketch */}
-                        <svg className="w-full h-full absolute overflow-visible" preserveAspectRatio="none">
-                            <path
-                                d="M0,150 C50,100 100,180 150,120 S250,50 300,90 S400,20 500,60"
-                                fill="none"
-                                stroke="#A3779D"
-                                strokeWidth="3"
-                                strokeLinecap="round"
-                                className="drop-shadow-lg"
-                            />
-                            <path
-                                d="M0,150 C50,100 100,180 150,120 S250,50 300,90 S400,20 500,60 V220 H0 Z"
-                                fill="url(#gradient)"
-                                opacity="0.2"
-                            />
-                            <defs>
-                                <linearGradient id="gradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                                    <stop offset="0%" stopColor="#A3779D" />
-                                    <stop offset="100%" stopColor="#2E1A47" stopOpacity="0" />
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                    </div>
+                    )}
                 </div>
             </div>
 
-            {/* Breakdown Section */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Top Campaigns */}
-                <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 lg:col-span-2">
-                    <h3 className="text-lg font-semibold text-mist mb-4">Top Performing Campaigns</h3>
+            {/* Campaign breakdown */}
+            <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5">
+                <h3 className="text-lg font-semibold text-mist mb-4">Campaigns</h3>
+                {campaignRows.length === 0 ? (
+                    <EmptyState text="No campaign has leads yet." />
+                ) : (
                     <div className="space-y-4">
-                        <CampaignRow name="Q1 Outreach - Tech" sent={240} openRate="45%" replyRate="12%" />
-                        <CampaignRow name="Webinar Invite - Nov" sent={180} openRate="38%" replyRate="5%" />
-                        <CampaignRow name="Cold Inbound Follow-up" sent={56} openRate="62%" replyRate="24%" />
+                        {campaignRows.map(r => (
+                            <CampaignRow key={r.id} name={r.name} found={r.found} sent={r.contacted}
+                                openRate={pct(r.opened, r.contacted)} replyRate={pct(r.replied, r.contacted)} />
+                        ))}
                     </div>
-                </div>
-
-                {/* Breakdown by Channel */}
-                <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5">
-                    <h3 className="text-lg font-semibold text-mist mb-4">Channel Breakdown</h3>
-                    <div className="flex bg-midnight-plum rounded-full p-1 mb-6">
-                        <div className="flex-1 text-center py-1 text-xs font-semibold text-white bg-royal-amethyst rounded-full shadow-md">Email</div>
-                        <div className="flex-1 text-center py-1 text-xs font-semibold text-soft-violet">LinkedIn</div>
-                        <div className="flex-1 text-center py-1 text-xs font-semibold text-soft-violet">Web</div>
-                    </div>
-                    <div className="space-y-6 flex flex-col justify-center h-48">
-                        <div className="flex items-center gap-4">
-                            <span className="text-sm w-16 text-soft-violet">Delivered</span>
-                            <div className="flex-1 h-2 bg-midnight-plum rounded-full overflow-hidden">
-                                <div className="h-full bg-lilac-mist w-[85%] rounded-full"></div>
-                            </div>
-                            <span className="text-xs text-mist">85%</span>
-                        </div>
-                        <div className="flex items-center gap-4">
-                            <span className="text-sm w-16 text-soft-violet">Opened</span>
-                            <div className="flex-1 h-2 bg-midnight-plum rounded-full overflow-hidden">
-                                <div className="h-full bg-soft-violet w-[45%] rounded-full"></div>
-                            </div>
-                            <span className="text-xs text-mist">45%</span>
-                        </div>
-                        <div className="flex items-center gap-4">
-                            <span className="text-sm w-16 text-soft-violet">Replied</span>
-                            <div className="flex-1 h-2 bg-midnight-plum rounded-full overflow-hidden">
-                                <div className="h-full bg-royal-amethyst w-[12%] rounded-full"></div>
-                            </div>
-                            <span className="text-xs text-mist">12%</span>
-                        </div>
-                    </div>
-                </div>
+                )}
             </div>
 
             {/* Campaign Intelligence Repository */}
@@ -302,32 +244,80 @@ export default function AnalyticsDashboard({ onNavigate }) {
     );
 }
 
+// --- Helpers ---
+
+const CONTACTED = new Set(["Sent", "Opened", "Clicked", "Responded", "Bounced", "SpamComplaint"]);
+const OPENED = new Set(["Opened", "Clicked", "Responded"]);
+
+function computeStats(list) {
+    const by = (set) => list.filter(l => set.has(l.status)).length;
+    return {
+        found: list.length,
+        contacted: by(CONTACTED),
+        opened: by(OPENED),
+        replied: list.filter(l => l.status === "Responded").length,
+        bounced: list.filter(l => l.status === "Bounced").length,
+    };
+}
+
+function pct(n, d) {
+    return d ? `${((n / d) * 100).toFixed(1)}%` : "—";
+}
+
+function leadsPerDay(list, days) {
+    const dayMs = 86400000;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const start = today.getTime() - (days - 1) * dayMs;
+    const buckets = Array.from({ length: days }, (_, i) => ({
+        label: new Date(start + i * dayMs).toLocaleDateString(undefined, { month: "short", day: "2-digit" }),
+        count: 0,
+    }));
+    list.forEach(l => {
+        // created_at is Unix seconds (float) on new rows; older rows may lack it
+        const t = typeof l.created_at === "number" ? l.created_at * 1000 : Date.parse(l.created_at || "");
+        if (!Number.isFinite(t) || t < start) return;
+        const idx = Math.floor((t - start) / dayMs);
+        if (idx >= 0 && idx < days) buckets[idx].count += 1;
+    });
+    return buckets;
+}
+
 // --- Subcomponents ---
 
-const StatCard = ({ label, value, delta, trend, icon }) => (
+const EmptyState = ({ text }) => (
+    <div className="flex-1 flex items-center justify-center text-sm text-soft-violet/70 italic py-8">{text}</div>
+);
+
+const FunnelBar = ({ label, count, total, color }) => (
+    <div className="flex items-center gap-4">
+        <span className="text-sm w-20 text-soft-violet">{label}</span>
+        <div className="flex-1 h-2 bg-midnight-plum rounded-full overflow-hidden">
+            <div className={`h-full ${color} rounded-full`} style={{ width: `${total ? (count / total) * 100 : 0}%` }}></div>
+        </div>
+        <span className="text-xs text-mist w-10 text-right">{count}</span>
+    </div>
+);
+
+const StatCard = ({ label, value, hint, icon }) => (
     <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 hover:border-royal-amethyst/30 transition-all duration-300">
         <div className="flex justify-between items-start mb-4">
             <div className="p-2 bg-overlay/5 rounded-lg border border-overlay/5">
                 {icon}
             </div>
-            <div className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full ${trend === 'up' ? 'text-emerald-400 bg-emerald-400/10' : 'text-rose-400 bg-rose-400/10'
-                }`}>
-                {trend === 'up' ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
-                {delta}
-            </div>
         </div>
         <div>
             <p className="text-2xl font-bold text-mist mb-1">{value}</p>
             <p className="text-xs font-semibold text-soft-violet uppercase tracking-wider">{label}</p>
+            {hint && <p className="text-[11px] text-soft-violet/70 mt-1">{hint}</p>}
         </div>
     </div>
 );
 
-const CampaignRow = ({ name, sent, openRate, replyRate }) => (
+const CampaignRow = ({ name, found, sent, openRate, replyRate }) => (
     <div className="flex items-center justify-between p-4 bg-overlay/5 rounded-xl border border-overlay/5 transition-colors hover:bg-overlay/10 hover:border-overlay/10 group cursor-default">
         <div>
             <p className="font-semibold text-mist group-hover:text-lilac-mist transition-colors">{name}</p>
-            <p className="text-xs text-soft-violet">{sent} emails sent</p>
+            <p className="text-xs text-soft-violet">{found} leads · {sent} contacted</p>
         </div>
         <div className="flex items-center gap-6 text-right">
             <div>

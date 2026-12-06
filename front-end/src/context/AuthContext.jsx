@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
+import { apiFetch, refreshSession } from '../utils/apiFetch';
 
 const AuthContext = createContext();
 
@@ -11,7 +12,7 @@ export const AuthProvider = ({ children }) => {
 
     const checkUser = async () => {
         try {
-            const res = await fetch(`${API_BASE_URL}/auth/me`, {
+            const res = await apiFetch(`${API_BASE_URL}/auth/me`, {
                 headers: { 'Accept': 'application/json' },
                 credentials: 'include',
             });
@@ -30,6 +31,21 @@ export const AuthProvider = ({ children }) => {
     };
 
     useEffect(() => { checkUser(); }, []);
+
+    // apiFetch fires this when the refresh token is gone or expired
+    useEffect(() => {
+        const onExpired = () => setUser(null);
+        window.addEventListener('auth:expired', onExpired);
+        return () => window.removeEventListener('auth:expired', onExpired);
+    }, []);
+
+    // Refresh a little before the 30-minute access cookie runs out, so long
+    // requests (lead discovery streams) don't start with a stale cookie.
+    useEffect(() => {
+        if (!user) return undefined;
+        const id = setInterval(() => { refreshSession(); }, 25 * 60 * 1000);
+        return () => clearInterval(id);
+    }, [user]);
 
     const login = async (backendResponse) => {
         if (backendResponse?.user) {

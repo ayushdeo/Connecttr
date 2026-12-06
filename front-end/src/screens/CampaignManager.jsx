@@ -8,6 +8,7 @@ import {
   Check, HelpCircle, Database, Loader2, ArrowUpRight, Trash2, Edit2,
   X, ChevronDown, ChevronUp, Mail, AlertCircle, CheckSquare, Square,
 } from "lucide-react";
+import { apiFetch } from "../utils/apiFetch";
 
 // ─── Tiny UI atoms ────────────────────────────────────────────────────────────
 
@@ -518,7 +519,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
   useEffect(() => {
     if (stage === "view" && current) {
       setLoadingCampaignLeads(true);
-      fetch(`${API}/emailhub/leads`, { credentials: "include" })
+      apiFetch(`${API}/emailhub/leads`, { credentials: "include" })
         .then((r) => r.ok ? r.json() : [])
         .then((data) => setCampaignLeads(data.filter((l) => l.campaign_id === current.id)))
         .catch(() => {})
@@ -559,32 +560,46 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
       throw new Error(e.detail || e.message || `Discover failed (${r.status})`);
     }
 
+    // NDJSON: one JSON object per line. Network chunks can split a line (and the
+    // final message is often large), so buffer until a newline arrives (F5).
     const reader = r.body.getReader();
     const decoder = new TextDecoder("utf-8");
-    let isDone = false;
+    let buffer = "";
+    let gotFinal = false;
 
-    while (!isDone) {
-      const { value, done } = await reader.read();
-      isDone = done;
-      if (!value) continue;
-
-      const lines = decoder.decode(value, { stream: true }).split("\n").filter(Boolean);
-      for (const line of lines) {
-        try {
-          const data = JSON.parse(line);
-          if (data.type === "progress") {
-            setLoadingProgress(data.progress);
-            setLoadingMessage(data.step);
-          } else if (data.type === "final") {
-            setShowLoading(false);
-            setReviewData({ leads: data.leads || [], summary: data.summary || {}, campaign: c });
-          } else if (data.type === "error") {
-            throw new Error(data.message);
-          }
-        } catch (e) {
-          if (e.message?.startsWith("Server Error")) throw e;
-        }
+    const handleLine = (line) => {
+      if (!line.trim()) return;
+      let data;
+      try {
+        data = JSON.parse(line);
+      } catch {
+        console.warn("Skipping malformed stream line", line.slice(0, 120));
+        return;
       }
+      if (data.type === "progress") {
+        setLoadingProgress(data.progress);
+        setLoadingMessage(data.step);
+      } else if (data.type === "final") {
+        gotFinal = true;
+        setShowLoading(false);
+        setReviewData({ leads: data.leads || [], summary: data.summary || {}, campaign: c });
+      } else if (data.type === "error") {
+        throw new Error(data.message || "Lead discovery failed on the server.");
+      }
+    };
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (value) buffer += decoder.decode(value, { stream: true });
+      if (done) buffer += decoder.decode();
+      const lines = buffer.split("\n");
+      buffer = done ? "" : lines.pop();
+      lines.forEach(handleLine);
+      if (done) break;
+    }
+
+    if (!gotFinal) {
+      throw new Error("The connection closed before discovery finished. Please try again.");
     }
   }, []);
 
@@ -595,7 +610,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
     setLoadingMessage("Connecting to search cluster...");
     setErrorMsg("");
     try {
-      const r = await fetch(`${API}/campaigns/${c.id}/discover`, { method: "POST", credentials: "include" });
+      const r = await apiFetch(`${API}/campaigns/${c.id}/discover`, { method: "POST", credentials: "include" });
       await handleStreamingDiscovery(r, c);
     } catch (e) {
       setErrorMsg(e.message || "Lead discovery failed.");
@@ -610,7 +625,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
     if (!reviewData) return;
     setConfirmLoading(true);
     try {
-      const r = await fetch(`${API}/campaigns/${reviewData.campaign.id}/confirm`, {
+      const r = await apiFetch(`${API}/campaigns/${reviewData.campaign.id}/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -629,7 +644,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
   };
 
   useEffect(() => {
-    fetch(`${API}/campaigns`, { credentials: "include" })
+    apiFetch(`${API}/campaigns`, { credentials: "include" })
       .then((r) => r.ok ? r.json() : [])
       .then((data) => setCampaigns(Array.isArray(data) ? data : []))
       .catch(() => setCampaigns([]));
@@ -650,7 +665,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
   const saveCampaign = async (name, brief) => {
     const website = draft?.website || null;
     try {
-      const res = await fetch(`${API}/campaigns`, {
+      const res = await apiFetch(`${API}/campaigns`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

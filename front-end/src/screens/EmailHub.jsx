@@ -15,6 +15,7 @@ import {
   MousePointer2,
   AlertCircle
 } from "lucide-react";
+import { apiFetch } from "../utils/apiFetch";
 
 // Verified Senders
 const VERIFIED_SENDERS = [
@@ -191,7 +192,7 @@ const EmailHub = () => {
   const loadLeads = async () => {
     setLoadingLeads(true);
     try {
-      const r = await fetch(`${API}/emailhub/leads`, { credentials: 'include' });
+      const r = await apiFetch(`${API}/emailhub/leads`, { credentials: 'include' });
       const data = await r.json();
       const loadedLeads = Array.isArray(data) ? data : [];
       setLeads(loadedLeads);
@@ -222,7 +223,7 @@ const EmailHub = () => {
     const fetchThread = async () => {
       setLoadingThread(true);
       try {
-        const r = await fetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
+        const r = await apiFetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
         const data = await r.json();
         setThread(data.messages || []);
 
@@ -263,7 +264,7 @@ const EmailHub = () => {
     if (!selectedLead) return alert("Select a lead to generate AI drafts contextually.");
     setGenerating(true);
     try {
-      const r = await fetch(`${API}/emailhub/templates`, {
+      const r = await apiFetch(`${API}/emailhub/templates`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',
@@ -316,7 +317,7 @@ const EmailHub = () => {
         }
       };
 
-      const r = await fetch(`${API}/emailhub/send`, {
+      const r = await apiFetch(`${API}/emailhub/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',
@@ -333,7 +334,7 @@ const EmailHub = () => {
       } else {
         setComposer(prev => ({ ...prev, body: "" }));
         // Background refresh
-        const rThread = await fetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
+        const rThread = await apiFetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
         const dThread = await rThread.json();
         setThread(dThread.messages || []);
       }

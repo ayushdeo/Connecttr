@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { BRAND } from "../brand";
 import DashboardHome from "../screens/DashboardHome";
 import CampaignManager from "../screens/CampaignManager";
@@ -9,20 +10,47 @@ import EmailHub from "../screens/EmailHub";
 import DemoSidebar from "../screens/DemoSidebar";
 import AppSidebar from "../components/ui/AppSidebar";
 
+// Page id <-> URL. The URL is the source of truth, so links, reloads and the
+// back button all land on the right screen (F4).
+const PAGE_PATHS = {
+  dashboard: "/dashboard",
+  campaigns: "/campaigns",
+  emailhub: "/email-hub",
+  analytics: "/analytics",
+  settings: "/settings",
+  "settings/organization": "/settings/organization",
+  demo: "/demo",
+};
+const PATH_PAGES = {
+  ...Object.fromEntries(Object.entries(PAGE_PATHS).map(([page, path]) => [path, page])),
+  "/emailhub": "emailhub",
+};
+const SPLASH_KEY = "connecttr.splashShown";
+
 const Shell = () => {
   useEffect(() => { document.title = BRAND; }, []);
-  const [activePage, setActivePage] = useState("dashboard");
-  const [showLanding, setShowLanding] = useState(true);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activePage = PATH_PAGES[location.pathname.replace(/\/+$/, "")] || "dashboard";
+  const setActivePage = useCallback(
+    (page) => navigate(PAGE_PATHS[page] || "/dashboard"),
+    [navigate]
+  );
+
+  // The intro splash plays once per browser session, not on every navigation
+  const [showLanding, setShowLanding] = useState(() => !sessionStorage.getItem(SPLASH_KEY));
   const [phase, setPhase] = useState(0);
 
   useEffect(() => {
+    if (!showLanding) return undefined;
+    sessionStorage.setItem(SPLASH_KEY, "1");
     const timers = [
       setTimeout(() => setPhase(1), 1500),
       setTimeout(() => setPhase(2), 2500),
       setTimeout(() => setShowLanding(false), 6000),
     ];
     return () => timers.forEach(clearTimeout);
-  }, []);
+  }, [showLanding]);
 
   const renderPage = () => {
     switch (activePage) {

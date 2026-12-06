@@ -1,9 +1,10 @@
 import { API_BASE_URL } from '../config';
+import { apiFetch } from './apiFetch';
 
 // Simple fetch wrapper that mimics basic axios behavior
 const api = {
     get: async (endpoint) => {
-        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        const response = await apiFetch(`${API_BASE_URL}${endpoint}`, {
             method: 'GET',
             headers: {
                 'Accept': 'application/json',
@@ -21,7 +22,7 @@ const api = {
     },
 
     post: async (endpoint, payload) => {
-        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        const response = await apiFetch(`${API_BASE_URL}${endpoint}`, {
             method: 'POST',
             headers: {
                 'Accept': 'application/json',
@@ -40,7 +41,7 @@ const api = {
     },
 
     delete: async (endpoint) => {
-        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        const response = await apiFetch(`${API_BASE_URL}${endpoint}`, {
             method: 'DELETE',
             headers: {
                 'Accept': 'application/json',
@@ -58,7 +59,7 @@ const api = {
     },
 
     patch: async (endpoint, payload) => {
-        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        const response = await apiFetch(`${API_BASE_URL}${endpoint}`, {
             method: 'PATCH',
             headers: {
                 'Accept': 'application/json',

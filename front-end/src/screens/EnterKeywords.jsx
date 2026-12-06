@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { API } from "../config";
 import { MessageSquare, ArrowLeft, Sparkles } from "lucide-react";
+import { apiFetch } from "../utils/apiFetch";
 
 const EnterKeywords = ({ website, onBack, onReady }) => {
   const [description, setDescription] = useState("");
@@ -11,7 +12,7 @@ const EnterKeywords = ({ website, onBack, onReady }) => {
   const submit = async () => {
     setLoading(true); setErr("");
     try {
-      const res = await fetch(`${API}/campaigns/analyze`, {
+      const res = await apiFetch(`${API}/campaigns/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',

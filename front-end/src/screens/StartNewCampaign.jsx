@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { API } from "../config";
 import { ArrowRight, Globe } from "lucide-react";
+import { apiFetch } from "../utils/apiFetch";
 
 const StartNewCampaign = ({ onNext }) => {
   const [website, setWebsite] = useState("");
@@ -11,7 +12,7 @@ const StartNewCampaign = ({ onNext }) => {
   const handleProceed = async () => {
     setErr(""); setLoading(true);
     try {
-      const res = await fetch(`${API}/campaigns/analyze`, {
+      const res = await apiFetch(`${API}/campaigns/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',
