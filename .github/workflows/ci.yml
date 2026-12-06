@@ -19,8 +19,7 @@ jobs:
           cache: pip
           cache-dependency-path: back-end/requirements*.txt
       - run: pip install -r requirements-dev.txt
-      # Syntax errors only for now; undefined names (F821) join once Phase 1 fixes B1.
-      - run: ruff check app tests --select E9
+      - run: ruff check app tests --select E9,F821
       - run: pytest -q
 
   frontend:

@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from pymongo import UpdateOne
 
 from app.db import get_leads_collection, get_campaigns_collection, get_database
-from app.services.email_service import upsert_leads_to_hub
 from app.services.perplexity_client import classify_intent
 
 # Conf
@@ -86,17 +85,23 @@ def get_domain_engagement(email: str, org_id: str) -> dict:
     # For now, let's keep it simple: return 0s unless we have a domain-engagement collection
     return {"opens": 0, "clicks": 0, "replies": 0}
 
-def run_intent_pipeline(campaign_id: str = "default"):
+def run_intent_pipeline(campaign_id: str, org_id: str):
+    """Score one campaign's leads. Only touches leads of that campaign in that org (S2)."""
+    if not campaign_id or not org_id:
+        raise ValueError("run_intent_pipeline needs campaign_id and org_id")
     collection = get_leads_collection()
     db = get_database()
-    
-    raw_leads = list(collection.find({}))
+
+    campaigns_coll = get_campaigns_collection()
+    campaign = campaigns_coll.find_one({"id": campaign_id, "org_id": org_id})
+    if not campaign:
+        return {"processed": 0, "message": "Campaign not found"}
+
+    raw_leads = list(collection.find({"campaign_id": campaign_id, "org_id": org_id}))
     if not raw_leads:
         return {"processed": 0, "message": "No leads found"}
 
-    campaigns_coll = get_campaigns_collection()
-    campaign = campaigns_coll.find_one({"id": campaign_id})
-    brief = campaign.get("brief", {}) if campaign else {}
+    brief = campaign.get("brief", {}) or {}
     lead_signals = brief.get("lead_signals", [])
     
     bulk_ops = []
@@ -107,16 +112,12 @@ def run_intent_pipeline(campaign_id: str = "default"):
     org_weights_cache = {}
 
     for lead in raw_leads:
-        if lead.get("campaign_id") != campaign_id and campaign_id != "default":
-            continue
-
-        org_id = lead.get("org_id", "default")
-        
         if org_id not in org_weights_cache:
             org_weights_cache[org_id] = registry.get_weights(org_id)
         current_weights = org_weights_cache[org_id]
         
-        combined = f"{lead.get('title','')} {lead.get('snippet','')}"
+        # Discovered leads carry name/role/company/snippet; older imports used title (B7)
+        combined = " ".join(str(lead.get(k) or "") for k in ("title", "name", "role", "company", "snippet"))
         c_text = clean_text(combined)
         
         # 2. Rule Score with Signal Reinforcement
@@ -133,6 +134,8 @@ def run_intent_pipeline(campaign_id: str = "default"):
 
         # 3. Signals & Kind
         signal_time = lead.get("created_at") or time.time()
+        if isinstance(signal_time, datetime):
+            signal_time = signal_time.timestamp()
         recency_factor = math.exp(-((time.time() - signal_time) / 86400) / 30)
         r_score *= recency_factor
 
@@ -185,23 +188,14 @@ def run_intent_pipeline(campaign_id: str = "default"):
             "predicted_conversion_probability": p_conv,
             "last_processed_at": datetime.utcnow()
         }
+        # The lead already lives in the hub's collection. The old code re-upserted
+        # it through upsert_leads_to_hub, which overwrote its name with "Unknown"
+        # and dropped org scoping (B7). Now only the score is updated.
+        if kind == "buyer_candidate" and lead.get("email") and final_score >= 50:
+            update_fields["score"] = int(final_score)
         
         bulk_ops.append(UpdateOne({"_id": lead["_id"]}, {"$set": update_fields}))
         processed_count += 1
-
-        # Push to Hub if qualified
-        email = lead.get("email")
-        if kind == "buyer_candidate" and email and final_score >= 50:
-            if lead.get("status") == "New" or not lead.get("status"):
-                payload = [{
-                    "id": str(lead.get("id") or lead.get("_id") or uuid.uuid4().hex),
-                    "campaign_id": campaign_id,
-                    "name": lead.get("contact_name") or lead.get("title") or "Unknown",
-                    "email": email,
-                    "score": int(final_score),
-                    "status": "New"
-                }]
-                upsert_leads_to_hub(payload)
 
     if bulk_ops:
         collection.bulk_write(bulk_ops)

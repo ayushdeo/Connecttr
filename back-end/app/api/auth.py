@@ -155,7 +155,8 @@ async def auth_callback_google(request: Request):
 
         if invite:
             org_id = invite["org_id"]
-            role = invite["role"]
+            # S4: invites can't grant owner or made-up roles, including old rows
+            role = invite.get("role") if invite.get("role") in ("admin", "member") else "member"
         else:
             # Bootstrap admin or open signup: the user gets their own organization.
             # owner_id is filled in once the user row exists.

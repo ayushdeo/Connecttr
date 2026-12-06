@@ -2,6 +2,9 @@
 # Cold email generator — now powered by Gemini via the shared llm_client.
 from app.services.llm_client import call_llm, extract_json
 from app.db import get_database
+import logging
+
+log = logging.getLogger("nexus")
 
 TONE_MAP = {
     "Founder": "direct and outcome-focused",
@@ -79,6 +82,7 @@ Rules: body 100-130 words, professional, concise."""
         content = call_llm(SYSTEM_PROMPT, user, max_tokens=800, temperature=0.2)
         data = extract_json(content)
         if not data:
+            log.warning("[email_writer] unparseable model output: %r", (content or "")[:200])
             return {"A": {}, "B": {}, "C": {}}
         for k in ["option_a", "option_b", "option_c"]:
             if k in data:
@@ -88,5 +92,7 @@ Rules: body 100-130 words, professional, concise."""
             "B": data.get("option_b", {}),
             "C": data.get("option_c", {}),
         }
-    except Exception:
+    except Exception as e:
+        # B14: log the cause; the API turns empty drafts into a 502 with a message
+        log.error("[email_writer] LLM call failed: %s", e)
         return {"A": {}, "B": {}, "C": {}}

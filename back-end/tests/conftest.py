@@ -25,6 +25,15 @@ import app.db as dbmod  # noqa: E402
 dbmod.MongoClient = mongomock.MongoClient
 
 
+def _bulk_write(self, requests, ordered=True, **kwargs):
+    # mongomock's bulk_write breaks with current pymongo's UpdateOne; apply one by one
+    for op in requests:
+        self.update_one(op._filter, op._doc, upsert=bool(op._upsert))
+
+
+mongomock.Collection.bulk_write = _bulk_write
+
+
 @pytest.fixture()
 def db():
     dbmod._client = None  # fresh in-memory database per test

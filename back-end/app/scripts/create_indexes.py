@@ -20,7 +20,13 @@ def create_indexes():
     # LEADS
     leads = get_leads_collection()
     # url should be unique to prevent duplicates
-    leads.create_index("url", unique=True)
+    # B11: a URL is unique per org + campaign, not globally, so two orgs (or two
+    # campaigns) can hold the same person. Drop the old global index if present.
+    if "url_1" in leads.index_information():
+        leads.drop_index("url_1")
+    leads.create_index([("org_id", 1), ("campaign_id", 1), ("url", 1)], unique=True,
+                       partialFilterExpression={"url": {"$type": "string"}})
+    leads.create_index([("org_id", 1), ("id", 1)])
     # indexes for querying
     leads.create_index("email")
     leads.create_index("campaign_id")
@@ -33,6 +39,7 @@ def create_indexes():
     # EMAILS
     emails = get_emails_collection()
     emails.create_index("lead_id")
+    emails.create_index([("org_id", 1), ("lead_id", 1)])
     emails.create_index("campaign_id")
     emails.create_index("provider_msg_id")
     print(" Emails indexes created.")
@@ -76,7 +83,10 @@ def create_indexes():
 
     # Phase 3: Model Registry
     mr = get_database()["model_registry"]
-    mr.create_index("model_id", unique=True)
+    # B9: documents are keyed by org_id; they have no model_id
+    if "model_id_1" in mr.index_information():
+        mr.drop_index("model_id_1")
+    mr.create_index("org_id", unique=True)
     print(" Model Registry indexes created.")
 
     # Phase 3: Campaign Audit Logs

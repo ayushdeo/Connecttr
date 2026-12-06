@@ -151,7 +151,8 @@ def extract_main_text(url: str, timeout: int = 20) -> tuple[str, dict]:
         except Exception as e:
             log.error("[extract] fallback exception: %s", e, exc_info=True)
             if not text:
-                return f"Extraction Error: {str(e)}", {"error": str(e)}
+                # B10: never hand an error message to the LLM as if it were page text
+                return "", {"error": str(e)}
 
     # -------------------------------------------------------
     # 5. Final Polish & Truncate

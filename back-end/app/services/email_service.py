@@ -1,6 +1,7 @@
 from app.db import get_leads_collection, get_database, get_audit_collection
 from fastapi import HTTPException
 from datetime import datetime
+import time
 
 def check_send_limits(user_id: str, org_id: str, limit: int = 50):
     """
@@ -32,7 +33,7 @@ def check_send_limits(user_id: str, org_id: str, limit: int = 50):
         })
         raise HTTPException(status_code=429, detail=f"Daily email limit reached ({limit}/day).")
 
-def upsert_leads_to_hub(leads_data: list[dict], org_id: str = None) -> int:
+def upsert_leads_to_hub(leads_data: list[dict], org_id: str) -> int:
     """
     Directly inserts/updates leads in MongoDB 'leads' collection
     following Email Hub logic (upsert by id/email).
@@ -51,14 +52,11 @@ def upsert_leads_to_hub(leads_data: list[dict], org_id: str = None) -> int:
         else:
             continue # skip invalid
             
-        # SAAS SAFETY: If updating existing, verify org_id matches!
-        # Ideally, we scope query by org_id.
-        if org_id:
-            filter_q["org_id"] = org_id
-            
-        # Inject org_id into data
-        if org_id:
-            lead_dict["org_id"] = org_id
+        # Always scoped: an upsert can only match and write this org's leads (S1)
+        if not org_id:
+            raise ValueError("upsert_leads_to_hub needs org_id")
+        filter_q["org_id"] = org_id
+        lead_dict["org_id"] = org_id
             
         if "status" not in lead_dict:
             lead_dict["status"] = "New"
@@ -71,9 +69,11 @@ def upsert_leads_to_hub(leads_data: list[dict], org_id: str = None) -> int:
         if "sequence_reason_stopped" not in lead_dict:
             lead_dict["sequence_reason_stopped"] = None
             
+        lead_dict.pop("_id", None)
+        lead_dict.pop("created_at", None)
         result = collection.update_one(
             filter_q,
-            {"$set": lead_dict},
+            {"$set": lead_dict, "$setOnInsert": {"created_at": time.time()}},
             upsert=True
         )
         if result.upserted_id or result.modified_count > 0:
@@ -99,7 +99,7 @@ def process_bounce(campaign_id: str, email: str, org_id: str):
     )
     
     # 2. Track Campaign Bounces
-    camp_key = f"bounce_campaign:{campaign_id}"
+    camp_key = f"bounce_campaign:{org_id}:{campaign_id}"
     res_camp = db["bounce_stats"].find_one_and_update(
         {"_id": camp_key},
         {"$inc": {"count": 1}, "$set": {"campaign_id": campaign_id, "last_bounce": datetime.utcnow()}},
@@ -122,7 +122,7 @@ def process_bounce(campaign_id: str, email: str, org_id: str):
     # Let's assume we track total sends in usage_stats or a similar place.
     # For now, we'll fetch send count from leads collection where status is 'Sent' or 'Responded' etc.
     leads_col = get_leads_collection()
-    total_sent = leads_col.count_documents({"campaign_id": campaign_id, "status": {"$in": ["Sent", "Opened", "Responded", "Bounced", "SpamComplaint"]}})
+    total_sent = leads_col.count_documents({"campaign_id": campaign_id, "org_id": org_id, "status": {"$in": ["Sent", "Opened", "Responded", "Bounced", "SpamComplaint"]}})
     
     if total_sent > 10: # Minimum sample size
         bounce_rate = (res_camp["count"] / total_sent) * 100

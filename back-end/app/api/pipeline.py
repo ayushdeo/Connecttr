@@ -16,14 +16,15 @@ def verify_api_key(x_api_key: str = Header(None)):
 
 
 class IntentReq(BaseModel):
-    campaign_id: str = "demo"
+    campaign_id: str
+    org_id: str
 
 
 @router.post("/classify", dependencies=[Depends(verify_api_key)])
 def trigger_intent(body: IntentReq):
     """Trigger the intent classification & email push pipeline."""
     try:
-        result = run_intent_pipeline(campaign_id=body.campaign_id)
+        result = run_intent_pipeline(campaign_id=body.campaign_id, org_id=body.org_id)
         return {"ok": True, "result": result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

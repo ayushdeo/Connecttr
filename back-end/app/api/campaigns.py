@@ -164,8 +164,12 @@ def analyze(
 
     if input.website:
         try:
-            text_source, _ = extract_main_text(str(input.website))
+            text_source, meta = extract_main_text(str(input.website))
             mode = "website"
+            if not text_source.strip() and not input.prompt:
+                raise HTTPException(status_code=400, detail=f"Couldn't read that website ({(meta or {}).get('error', 'no text found')}). Add a short description instead.")
+        except HTTPException:
+            raise
         except Exception as e:
             if not input.prompt:
                 raise HTTPException(status_code=400, detail=f"Website fetch failed: {e}")

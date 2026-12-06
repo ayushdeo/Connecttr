@@ -1,7 +1,7 @@
-from fastapi import APIRouter, HTTPException, Depends, Body
+from fastapi import APIRouter, HTTPException, Depends, Body, BackgroundTasks
 from typing import List, Optional
 from datetime import datetime, timedelta
-import secrets, os, time
+import secrets, os
 import logging
 from bson import ObjectId
 
@@ -9,8 +9,9 @@ logger = logging.getLogger(__name__)
 
 from app.db import (
     get_users_collection, get_orgs_collection, get_invites_collection, 
-    get_alerts_collection, get_database
+    get_alerts_collection, get_database, get_audit_collection
 )
+from app.core.tenancy import to_jsonable
 from app.core.deps import get_current_user_with_org, RoleChecker
 from app.models.user_model import UserInDB
 from app.models.invite_model import OrgInvite
@@ -23,6 +24,35 @@ from fastapi import Request
 
 router = APIRouter(prefix="/orgs", tags=["orgs"])
 
+# S4: the only roles that exist. "owner" is never granted by invite; it moves
+# only through an ownership transfer by the current owner.
+ROLES = ("owner", "admin", "member")
+INVITE_ROLES_BY_INVITER = {"owner": {"admin", "member"}, "admin": {"member"}}
+
+
+def _send_invite_email(to_email: str, invite_link: str, subject: str, campaign_id: str) -> None:
+    """Runs after the response is sent (B15: no retry sleeps inside the request).
+    Postmark's client already raises on failure; one retry is enough here."""
+    for attempt in range(2):
+        try:
+            send_postmark_email(
+                campaign_id=campaign_id,
+                lead_id="system",
+                to_email=to_email,
+                from_email=os.getenv("POSTMARK_FROM_EMAIL", "support@connecttr.com"),
+                subject=subject,
+                text_body=f"You have been invited to join an organization on Connecttr.\n\nClick here to accept: {invite_link}\n\nThis link expires in 7 days.",
+                html_body=f"<p>You have been invited to join an organization on Connecttr.</p><p><a href='{invite_link}'>Accept Invite</a></p><p>This link expires in 7 days.</p>"
+            )
+            return
+        except Exception:
+            logger.error(f"Invite email failed on attempt {attempt+1}", exc_info=True)
+    logger.error("Invite email not sent; the inviter can share the link manually.", extra={"email": to_email})
+
+
+def _invite_link(token: str) -> str:
+    return f"{(os.getenv('FRONTEND_ORIGIN') or '').rstrip('/')}/login?invite={token}"
+
 # --- Members ---
 
 @router.get("/members")
@@ -34,9 +64,8 @@ def list_members(
     members = []
     for u in users_coll.find({"org_id": current_user.org_id}):
         u["id"] = str(u["_id"])
-        del u["_id"]
-        # Scrub sensitive fields if any? (e.g. provider_id maybe)
-        members.append(u)
+        u.pop("provider_user_id", None)
+        members.append(to_jsonable(u))
     return members
 
 @router.patch("/members/{user_id}")
@@ -48,6 +77,8 @@ def update_member_role(
 ):
     if user_id == current_user.id:
         raise HTTPException(400, "Cannot change your own role")
+    if role not in ROLES:
+        raise HTTPException(422, f"Role must be one of: {', '.join(ROLES)}")
     
     users_coll = get_users_collection()
     try:
@@ -119,11 +150,17 @@ def remove_member(
 @limiter.limit("5/minute")
 def create_invite(
     request: Request,
+    background: BackgroundTasks,
     email: str = Body(..., embed=True),
     role: str = Body("member", embed=True),
     current_user: UserInDB = Depends(get_current_user_with_org),
     _ = Depends(RoleChecker(["owner", "admin"]))
 ):
+    email = email.strip().lower()
+    allowed = INVITE_ROLES_BY_INVITER.get(current_user.role, set())
+    if role not in allowed:
+        raise HTTPException(422, f"A {current_user.role} can invite as: {', '.join(sorted(allowed)) or 'nobody'}")
+
     # Check existing user
     users_coll = get_users_collection()
     if users_coll.find_one({"email": email}):
@@ -148,30 +185,9 @@ def create_invite(
     
     invites_coll.insert_one(invite.dict(exclude={"id"}))
     
-    # Send Email
-    invite_link = f"{os.getenv('FRONTEND_ORIGIN')}/login?invite={token}"
-    
-    email_sent = False
-    for attempt in range(3):
-        try:
-            send_postmark_email(
-                campaign_id="system-invite",
-                lead_id="system",
-                to_email=email,
-                from_email=os.getenv("POSTMARK_FROM_EMAIL", "support@connecttr.com"),
-                subject="You've been invited to Connecttr",
-                text_body=f"You have been invited to join an organization on Connecttr.\n\nClick here to accept: {invite_link}\n\nThis link expires in 7 days.",
-                html_body=f"<p>You have been invited to join an organization on Connecttr.</p><p><a href='{invite_link}'>Accept Invite</a></p><p>This link expires in 7 days.</p>"
-            )
-            email_sent = True
-            break
-        except Exception as e:
-            logger.error(f"Invite email failed on attempt {attempt+1}", exc_info=True)
-            time.sleep(2 ** attempt)
-            
-    if not email_sent:
-        logger.error("All email retries failed. Returning token for manual share.", extra={"email": email})
-        
+    invite_link = _invite_link(token)
+    background.add_task(_send_invite_email, email, invite_link, "You've been invited to Connecttr", "system-invite")
+
     # Audit Log
     get_audit_collection().insert_one({
         "org_id": current_user.org_id,
@@ -182,7 +198,7 @@ def create_invite(
         "timestamp": datetime.utcnow()
     })
     logger.info("Invite created", extra={"email": email, "role": role, "org_id": current_user.org_id})
-    return {"ok": True, "token": token, "email_sent": email_sent} 
+    return {"ok": True, "token": token, "invite_link": invite_link, "email_queued": True}
 
 @router.get("/invites")
 def list_invites(
@@ -193,8 +209,7 @@ def list_invites(
     invites = []
     for doc in invites_coll.find({"org_id": current_user.org_id, "status": "pending"}):
         doc["id"] = str(doc["_id"])
-        del doc["_id"]
-        invites.append(doc)
+        invites.append(to_jsonable(doc))
     return invites
 
 @router.post("/invites/{invite_id}/resend")
@@ -202,6 +217,7 @@ def list_invites(
 def resend_invite(
     request: Request,
     invite_id: str,
+    background: BackgroundTasks,
     current_user: UserInDB = Depends(get_current_user_with_org),
     _ = Depends(RoleChecker(["owner", "admin"]))
 ):
@@ -231,30 +247,8 @@ def resend_invite(
 
     token = invite["token"]
     email = invite["email"]
-    invite_link = f"{os.getenv('FRONTEND_ORIGIN')}/login?invite={token}"
-
-    email_sent = False
-    for attempt in range(3):
-        try:
-            send_postmark_email(
-                campaign_id="system-invite-resend",
-                lead_id="system",
-                to_email=email,
-                from_email=os.getenv("POSTMARK_FROM_EMAIL", "support@connecttr.com"),
-                subject="Reminder: You've been invited to Connecttr",
-                text_body=f"You have been invited to join an organization on Connecttr.\n\nClick here to accept: {invite_link}\n\nThis link expires in 7 days.",
-                html_body=f"<p>You have been invited to join an organization on Connecttr.</p><p><a href='{invite_link}'>Accept Invite</a></p><p>This link expires in 7 days.</p>"
-            )
-            email_sent = True
-            break
-        except Exception as e:
-            logger.error(f"Invite resend email failed on attempt {attempt+1}", exc_info=True)
-            time.sleep(2 ** attempt)
-
-    if not email_sent:
-        logger.error("All email resend retries failed.", extra={"email": email, "invite_id": invite_id})
-        # We don't crash, let frontend handle it gracefully
-        return {"ok": False, "message": "Email sending failed", "token": token}
+    invite_link = _invite_link(token)
+    background.add_task(_send_invite_email, email, invite_link, "Reminder: You've been invited to Connecttr", "system-invite-resend")
 
     get_audit_collection().insert_one({
         "org_id": current_user.org_id,
@@ -266,7 +260,7 @@ def resend_invite(
     })
     
     logger.info("Invite resent", extra={"invite_id": invite_id, "email": email, "org_id": current_user.org_id})
-    return {"ok": True, "message": "Invite resent successfully"}
+    return {"ok": True, "message": "Invite email queued", "invite_link": invite_link}
 
 @router.delete("/invites/{invite_id}")
 def revoke_invite(
@@ -333,8 +327,7 @@ def get_org_usage(current_user: UserInDB = Depends(get_current_user_with_org)):
     alerts = []
     for a in alerts_coll.find({"org_id": current_user.org_id}).sort("created_at", -1).limit(10):
         a["id"] = str(a["_id"])
-        del a["_id"]
-        alerts.append(a)
+        alerts.append(to_jsonable(a))
         
     return {
         "emails_today": daily_count,

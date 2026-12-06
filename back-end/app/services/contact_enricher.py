@@ -115,12 +115,42 @@ def _hunter_lookup(first: str, last: str, domain: str) -> str | None:
 
 
 def _has_mx_record(domain: str) -> bool:
-    """Basic reachability check before synthesising email for a domain."""
+    """True if the domain publishes MX records, i.e. it can receive mail.
+    (The old version only checked that the name resolved: B8.)"""
     try:
-        socket.getaddrinfo(domain, None)
-        return True
+        import dns.resolver
+        return len(dns.resolver.resolve(domain, "MX", lifetime=4)) > 0
     except Exception:
         return False
+
+
+_DOMAIN_RE = re.compile(r"^(?:[a-z0-9-]+\.)+[a-z]{2,}$")
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower().removeprefix("www.")
+    except Exception:
+        return ""
+
+
+def resolve_company_domain(lead: dict) -> str:
+    """Best guess at the lead's company domain. `company` is usually a company
+    *name* ("Acme Corp"), so it is only used when it already looks like a
+    domain. Otherwise use the portfolio or source site, unless it's a social
+    network (B8)."""
+    explicit = (lead.get("company_domain") or "").lower().strip().removeprefix("www.")
+    if _DOMAIN_RE.match(explicit):
+        return explicit
+    company = (lead.get("company") or "").lower().strip().removeprefix("www.")
+    if _DOMAIN_RE.match(company) and not any(bad in company for bad in SOCIAL_DOMAINS):
+        return company
+    for url in (lead.get("portfolio_url"), lead.get("source_url")):
+        if url and not _is_social_url(url):
+            host = _host(url)
+            if _DOMAIN_RE.match(host):
+                return host
+    return ""
 
 
 def _synthesize_candidates(name_str: str, company_domain: str) -> list:
@@ -199,7 +229,9 @@ def enrich_leads_with_email(leads: list, max_to_enrich: int = 50):
             continue
 
         name = lead.get("name", "")
-        company_domain = lead.get("company", "")
+        company_domain = resolve_company_domain(lead)
+        if company_domain:
+            lead["company_domain"] = company_domain
         src = lead.get("source_url") or ""
         portfolio = lead.get("portfolio_url") or ""
 
@@ -236,6 +268,7 @@ def enrich_leads_with_email(leads: list, max_to_enrich: int = 50):
                     email = cands[0]
                     lead["email_candidates"] = cands
                     lead["status"] = "Guessed"
+                    lead["email_verified"] = False
                     synth_hits += 1
 
         if email:

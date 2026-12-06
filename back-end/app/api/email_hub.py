@@ -16,6 +16,8 @@ log = logging.getLogger("uvicorn")
 
 from fastapi import Depends
 from app.core.deps import get_current_user_with_org
+from app.core.tenancy import find_lead, get_lead_or_404, find_campaign, doc_filter, public_id, to_jsonable
+from app.core.webhooks import verify_postmark_basic_auth
 from app.models.user_model import UserInDB
 
 # ---- models
@@ -46,18 +48,12 @@ class SendReq(BaseModel):
 # ---- leads
 @router.get("/leads")
 def list_leads(current_user: UserInDB = Depends(get_current_user_with_org)):
-    # Return all leads from MongoDB that have been imported (or all of them?)
-    # The original logic segregated leads in email_db.json. 
-    # Now valid leads are in the 'leads' collection.
-    # We might want to filter only those that have 'email' and are 'event_buyer_candidate'?
-    # Or just return all 'leads' in the DB.
-    # For now, let's return all.
+    # Only this organization's leads (S1)
     collection = get_leads_collection()
     leads = []
-    for doc in collection.find():
-        doc["id"] = str(doc.get("id") or doc.get("_id"))
-        if "_id" in doc: del doc["_id"]
-        leads.append(doc)
+    for doc in collection.find({"org_id": current_user.org_id}):
+        doc["id"] = public_id(doc)
+        leads.append(to_jsonable(doc))
     return leads
 
 from app.services.email_service import upsert_leads_to_hub
@@ -66,37 +62,23 @@ from app.services.email_service import upsert_leads_to_hub
 def import_leads(items: List[Lead], current_user: UserInDB = Depends(get_current_user_with_org)):
     # Convert Pydantic models to dicts
     data = [l.dict() for l in items]
-    count = upsert_leads_to_hub(data)
+    count = upsert_leads_to_hub(data, org_id=current_user.org_id)
     return {"count": count, "message": "Imported successfully"}
 
 # ---- templates (LLM)
 @router.post("/templates")
 def make_templates(body: TemplateReq, current_user: UserInDB = Depends(get_current_user_with_org)):
-    collection = get_leads_collection()
-    # match by 'id' field (string) or '_id'
-    lead = collection.find_one({"id": body.lead_id})
-    if not lead:
-        # try _id?
-        try:
-            from bson.objectid import ObjectId
-            lead = collection.find_one({"_id": ObjectId(body.lead_id)})
-        except:
-             pass
+    lead = get_lead_or_404(body.lead_id, current_user.org_id)
+    lead_out = to_jsonable({**lead, "id": public_id(lead)})
 
-    if not lead:
-        raise HTTPException(404, "Lead not found")
-        
-    # sanitize for JSON return
-    lead_out = dict(lead)
-    if "_id" in lead_out: lead_out["id"] = str(lead_out["_id"]); del lead_out["_id"]
-
-    # Fetch actual campaign context
-    campaigns = get_database()["campaigns"]
-    camp = campaigns.find_one({"id": body.campaign_id})
-    real_brief = camp.get("brief", {}) if camp else {}
+    camp = find_campaign(body.campaign_id, current_user.org_id)
+    real_brief = dict(camp.get("brief") or {}) if camp else {}
     real_brief["id"] = body.campaign_id
 
     tpl = generate_email_templates(real_brief, lead_out, body.signal)
+    if not tpl or not any((v or {}).get("body") for v in tpl.values() if isinstance(v, dict)):
+        # B14: say so instead of returning empty drafts
+        raise HTTPException(502, "The AI model returned no usable drafts. Check the LLM settings and try again.")
     return {"lead": lead_out, "templates": tpl}
 
 # ---- send via Postmark
@@ -141,7 +123,10 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     db = get_database()
     
     # PHASE 3: Health Check
-    health = check_campaign_health(body.campaign_id)
+    org_id = current_user.org_id
+    if body.campaign_id != "default" and not find_campaign(body.campaign_id, org_id):
+        raise HTTPException(404, "Campaign not found")
+    health = check_campaign_health(body.campaign_id, org_id)
     if health.get("status") == "paused":
          raise HTTPException(400, f"Campaign is paused: {health.get('reason')}")
 
@@ -152,10 +137,9 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     lead = None
     if body.campaign_id == "default":
         if not body.to_email: raise HTTPException(400, "to_email is required for manual sends")
-        existing = leads_col.find_one({"email": body.to_email})
+        existing = leads_col.find_one({"email": body.to_email, "org_id": org_id})
         if existing:
             lead = existing
-            if "_id" in lead: lead["id"] = str(lead.get("id") or lead.get("_id"))
         else:
             new_id = body.lead_id if body.lead_id else uuid.uuid4().hex
             lead = {
@@ -169,15 +153,11 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
             }
             leads_col.insert_one(lead)
     else:
-        lead = leads_col.find_one({"id": body.lead_id})
-        if not lead:
-             try:
-                from bson import ObjectId
-                lead = leads_col.find_one({"_id": ObjectId(body.lead_id)})
-             except: pass
-        if not lead: raise HTTPException(404, "Lead not found")
-        if lead.get("do_not_contact"): raise HTTPException(400, "Lead is marked as Do Not Contact")
-        if not lead.get("sequence_active", True): raise HTTPException(400, "Lead sequence is stopped")
+        lead = get_lead_or_404(body.lead_id, org_id)
+
+    # Applies to manual sends too: never email someone who opted out or bounced
+    if lead.get("do_not_contact"): raise HTTPException(400, "Lead is marked as Do Not Contact")
+    if not lead.get("sequence_active", True): raise HTTPException(400, "Lead sequence is stopped")
 
     # Resolve Variant & Rotation
     final_choice = body.choice
@@ -192,7 +172,7 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
 
     resp = send_postmark_email(
         campaign_id=body.campaign_id,
-        lead_id=str(lead.get("id") or lead.get("_id") or ""),
+        lead_id=public_id(lead),
         to_email=recipient, 
         from_email=body.from_email,
         subject=body.draft.get("subject","(no subject)"),
@@ -202,7 +182,8 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     # persist message with performance metadata
     msg = {
         "id": uuid.uuid4().hex, 
-        "lead_id": str(lead.get("id") or lead.get("_id") or ""), 
+        "org_id": org_id,
+        "lead_id": public_id(lead),
         "campaign_id": body.campaign_id,
         "direction": "outbound", 
         "provider": "postmark",
@@ -217,9 +198,8 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     emails_col.insert_one(msg)
     
     # 4D. Update Lead with variant info for webhook tracking
-    filter_q = {"_id": lead["_id"]} if "_id" in lead else {"id": lead["id"]}
     leads_col.update_one(
-        filter_q,
+        doc_filter(lead),
         {"$set": {"status": "Sent", "sent_variant": final_choice}}
     )
 
@@ -237,13 +217,13 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
 # ---- thread
 @router.get("/threads/{lead_id}")
 def thread(lead_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
+    lead = get_lead_or_404(lead_id, current_user.org_id)  # S1: must be this org's lead
     emails_col = get_emails_collection()
-    cursor = emails_col.find({"lead_id": lead_id}).sort("created_at", 1)
+    cursor = emails_col.find({"lead_id": public_id(lead)}).sort("created_at", 1)
     msgs = []
     for m in cursor:
-        m["id"] = str(m.get("id") or m.get("_id"))
-        if "_id" in m: del m["_id"]
-        msgs.append(m)
+        m["id"] = public_id(m)
+        msgs.append(to_jsonable(m))
     return {"messages": msgs}
 
 class ClassifyReq(BaseModel):
@@ -258,9 +238,10 @@ def classify_message_reply(body: ClassifyReq, current_user: UserInDB = Depends(g
     
     # Find the message
     msg = emails_col.find_one({"id": body.message_id})
-    if not msg:
+    # S1: the message must belong to one of this org's leads
+    if not msg or not find_lead(msg.get("lead_id") or "", current_user.org_id):
         raise HTTPException(404, "Message not found")
-        
+
     if msg.get("direction") != "inbound":
         raise HTTPException(400, "Can only classify inbound replies")
         
@@ -277,7 +258,9 @@ def classify_message_reply(body: ClassifyReq, current_user: UserInDB = Depends(g
     reply_body = msg.get("text", "")
     
     res = classify_reply(orig_body, reply_body)
-    
+    if res.get("category") == "error":
+        raise HTTPException(502, res.get("reason") or "Classification failed")
+
     # Store result
     emails_col.update_one(
         {"_id": msg["_id"]},
@@ -294,16 +277,15 @@ def postmark_inbound_check():
     """
     return {"ok": True, "message": "Inbound webhook ready"}
 
-@router.post("/webhooks/postmark/inbound", dependencies=[])
+@router.post("/webhooks/postmark/inbound", dependencies=[Depends(verify_postmark_basic_auth)])
 def postmark_inbound(payload: Dict[str, Any] = Body(default={})):
     """
     Handle inbound replies from Postmark.
     Stops sequence and marks lead as Responded.
     [SYNC] Uses threadpool to avoid blocking event loop with PyMongo.
     """
-    # NO Signature Verification required for Postmark Inbound
-    # Payload is automatically parsed by FastAPI/Pydantic from JSON body
-    
+    # Authenticated by verify_postmark_basic_auth (S3)
+
     # 2. Parse Metadata
     # MailboxHash will be "<campaignId>.<leadId>" from Reply-To r+<cid>.<lid>@...
     mailbox_hash = payload.get("MailboxHash") or ""
@@ -327,25 +309,21 @@ def postmark_inbound(payload: Dict[str, Any] = Body(default={})):
     leads_col = get_leads_collection()
     
     try:
-        # Find original message for classification context
-        # We try to find the last outbound message for this lead ID
-        orig_body = ""
-        try:
-             # This is slightly risky if lid is malformed but we have a try/except
-             last_out = emails_col.find_one({
-                 "lead_id": lid,
-                 "direction": "outbound"
-             }, sort=[("created_at", -1)])
-             if last_out:
-                 orig_body = last_out.get("text", "")
-        except:
-             pass
+        # The lead must exist and belong to the campaign named in the address
+        lead = leads_col.find_one({"id": lid, "campaign_id": cid})
+        if not lead:
+            log.warning(f"[Webhook] Reply for unknown lead/campaign: {mailbox_hash}")
+            return {"ok": True, "status": "orphaned"}
+
+        last_out = emails_col.find_one({"lead_id": lid, "direction": "outbound"}, sort=[("created_at", -1)])
+        orig_body = last_out.get("text", "") if last_out else ""
 
         # Call AI Classifier
         classification = classify_reply(orig_body, text)
 
         msg = {
             "id": uuid.uuid4().hex, 
+            "org_id": lead.get("org_id"),
             "lead_id": lid, 
             "campaign_id": cid,
             "direction": "inbound", 
@@ -355,23 +333,16 @@ def postmark_inbound(payload: Dict[str, Any] = Body(default={})):
             "text": text, 
             "created_at": time.time(),
             "classification": classification,
-            "events": [{"type":"reply_inbound", "payload": payload}]
+            # Keep only routing metadata, not the whole raw payload (S8)
+            "events": [{"type": "reply_inbound", "t": time.time(),
+                        "from": payload.get("From"), "message_id": msg_id}]
         }
         # Short timeout to prevent blocking
         emails_col.insert_one(msg)
         
         # 4. Update Lead State (STOP SEQUENCE)
-        # Try finding lead by ID string or ObjectId
-        filter_q = {"id": lid}
-        if leads_col.find_one(filter_q, max_time_ms=200) is None:
-            try:
-                from bson import ObjectId
-                filter_q = {"_id": ObjectId(lid)}
-            except:
-                pass # stick with string id
-                
         leads_col.update_one(
-            filter_q,
+            doc_filter(lead),
             {
                 "$set": {
                     "status": "Responded",
@@ -394,14 +365,13 @@ def postmark_events_check():
     """
     return {"ok": True, "message": "Events webhook ready"}
 
-@router.post("/webhooks/postmark/events", dependencies=[])
+@router.post("/webhooks/postmark/events", dependencies=[Depends(verify_postmark_basic_auth)])
 def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={})):
     """
     Handle delivery/open/click/bounce/spam events.
     [SYNC] Uses threadpool to avoid blocking event loop with PyMongo.
     """
-    # NO Signature Verification required for Postmark Events
-    # Data is parsed automatically (can be dict or list of dicts)
+    # Authenticated by verify_postmark_basic_auth (S3)
     items = data if isinstance(data, list) else [data]
     
     emails_col = get_emails_collection()
@@ -419,7 +389,9 @@ def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={
             
             if msg:
                 lid = msg.get("lead_id")
-                event_entry = {"type": etype, "payload": ev, "t": time.time()}
+                event_entry = {"type": etype, "t": time.time(),
+                               "recipient": ev.get("Recipient") or ev.get("Email"),
+                               "detail": ev.get("Description") or ev.get("Type")}
                 emails_col.update_one(
                     {"_id": msg["_id"]},
                     {"$push": {"events": event_entry}}
@@ -432,18 +404,14 @@ def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={
     
             # 2. Handle State Transitions
             # Find lead (support ObjectId fallback)
-            filter_q = {"id": lid}
-            lead = leads_col.find_one(filter_q, max_time_ms=200)
-            if not lead:
-                 try:
-                     from bson import ObjectId
-                     filter_q = {"_id": ObjectId(lid)}
-                     lead = leads_col.find_one(filter_q, max_time_ms=200)
-                 except:
-                     pass
-            
+            # The message row knows the org; fall back to the id alone for old rows
+            lead_q = {"id": lid}
+            if msg.get("org_id"):
+                lead_q["org_id"] = msg["org_id"]
+            lead = leads_col.find_one(lead_q)
             if not lead:
                 continue
+            filter_q = doc_filter(lead)
                 
             current_status = lead.get("status")
     

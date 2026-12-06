@@ -43,6 +43,12 @@ _DEFAULT_API_SECRET = "change_me_in_prod"
 SECRET_KEY = os.getenv("SECRET_KEY") or _DEFAULT_SECRET_KEY
 API_SECRET = os.getenv("API_SECRET") or _DEFAULT_API_SECRET
 
+# --- Webhooks ------------------------------------------------------------------
+# Postmark sends HTTP basic auth if the webhook URL contains credentials:
+#   https://<user>:<password>@api.example.com/emailhub/webhooks/postmark/inbound
+POSTMARK_WEBHOOK_USER = os.getenv("POSTMARK_WEBHOOK_USER", "postmark")
+POSTMARK_WEBHOOK_PASSWORD = os.getenv("POSTMARK_WEBHOOK_PASSWORD", "")
+
 # --- Access / signup ---------------------------------------------------------
 # SIGNUP_MODE=invite : only invited emails (and BOOTSTRAP_ADMIN_EMAILS) can join
 # SIGNUP_MODE=open   : anyone with a Google account gets their own organization
@@ -85,6 +91,8 @@ def check_startup() -> None:
         problems.append("SECRET_KEY is unset, the default, or shorter than 32 characters")
     if API_SECRET == _DEFAULT_API_SECRET:
         problems.append("API_SECRET is unset or the default")
+    if os.getenv("POSTMARK_TOKEN") and len(POSTMARK_WEBHOOK_PASSWORD) < 16:
+        problems.append("POSTMARK_TOKEN is set but POSTMARK_WEBHOOK_PASSWORD is missing or shorter than 16 characters")
     if problems:
         raise RuntimeError(
             "Refusing to start with ENV=prod: " + "; ".join(problems)

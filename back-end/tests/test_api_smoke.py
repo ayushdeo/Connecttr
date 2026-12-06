@@ -1,8 +1,6 @@
-"""API smoke tests. Tests marked xfail record known bugs from docs/09-issues-audit.md;
-when a fix lands the test starts passing and strict xfail fails the run, so remove the mark."""
-import pytest
-
-known_bug = lambda issue: pytest.mark.xfail(strict=True, reason=f"known bug {issue}, see docs/09-issues-audit.md")  # noqa: E731
+"""API smoke tests. To record a known, unfixed bug, mark its test with
+@pytest.mark.xfail(strict=True, reason="<issue id>"); strict xfail fails the run
+once the fix lands, so the mark gets removed."""
 
 
 def test_health(client):
@@ -38,31 +36,44 @@ def test_pipeline_rejects_wrong_key(client):
     assert r.status_code == 401
 
 
-@known_bug("S1")
 def test_org_a_cannot_list_org_b_leads(client, two_orgs):
     r = client.get("/emailhub/leads", headers=two_orgs["auth_a"])
     assert r.status_code == 200
     assert two_orgs["lead_b"] not in r.text
 
 
-@known_bug("S1")
 def test_org_a_cannot_read_org_b_thread(client, two_orgs):
     r = client.get(f"/emailhub/threads/{two_orgs['lead_b']}", headers=two_orgs["auth_a"])
     assert r.status_code in (403, 404)
 
 
-@known_bug("B1")
 def test_ml_status(client):
     assert client.get("/intent/ml/status").status_code == 200
 
 
-@known_bug("B2")
 def test_score_with_app_lead_id(client, two_orgs):
     r = client.get(f"/intent/score/{two_orgs['lead_b']}", headers=two_orgs["auth_b"])
     assert r.status_code != 500
 
 
-@known_bug("S4")
 def test_invite_rejects_unknown_role(client, two_orgs):
     r = client.post("/orgs/invites", json={"email": "new@x.test", "role": "superadmin"}, headers=two_orgs["auth_a"])
     assert r.status_code in (400, 422)
+
+
+def test_learning_tuner_small_error_does_not_crash(db):
+    # B4: delta was unbound when the error was within the threshold
+    from app.services.learning_service import run_reinforcement_tuner
+    for i in range(40):
+        db.leads.insert_one({"id": f"L{i}", "org_id": "o1", "status": "Sent", "final_score": 2.5})
+    assert run_reinforcement_tuner("o1")["delta"] == 0.0
+
+
+def test_reply_classifier_reports_errors(monkeypatch):
+    # B14: a failed LLM call is "error", not "not_interested"
+    from app.services import reply_classifier
+
+    def boom(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr(reply_classifier, "call_llm", boom)
+    assert reply_classifier.classify_reply("o", "r")["category"] == "error"

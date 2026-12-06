@@ -35,3 +35,21 @@ def test_bootstrap_admin_gets_own_org(client, db, google_user, monkeypatch):
     assert str(org["_id"]) == user["org_id"] and org["owner_id"] == str(user["_id"])
     cookies = r.headers.get_list("set-cookie")
     assert any(c.startswith("access_token=") and "samesite=lax" in c.lower() for c in cookies)
+
+
+def test_refresh_rotates_session_and_issues_new_access_cookie(client, db, two_orgs):
+    import hashlib
+    from datetime import datetime, timedelta
+    user = db.users.find_one({"email": "a@example.com"})
+    db.sessions.insert_one({"user_id": str(user["_id"]), "refresh_token_hash": hashlib.sha256(b"old-refresh").hexdigest(),
+                            "expires_at": datetime.utcnow() + timedelta(days=1)})
+    client.cookies.set("refresh_token", "old-refresh")
+    r = client.post("/auth/refresh")
+    assert r.status_code == 200, r.text
+    cookies = r.headers.get_list("set-cookie")
+    assert sum(c.startswith("refresh_token=") for c in cookies) == 1
+    assert any(c.startswith("access_token=") for c in cookies)
+    # the old refresh token no longer works
+    client.cookies.clear()
+    client.cookies.set("refresh_token", "old-refresh")
+    assert client.post("/auth/refresh").status_code == 401
