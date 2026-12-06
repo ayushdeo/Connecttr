@@ -1,0 +1,96 @@
+# 10. Revamp roadmap: 0 → 100
+
+Goal: a business enters its website and ends with booked meetings. It should run safely for more than one customer, and you should be able to demo it without anything faked on screen.
+
+Order: **make it safe → make what exists work → swap in Claude and replace scraping → finish outreach → build the meeting step → make the numbers real → harden for production.** Each phase ends with something you can demo.
+
+```mermaid
+flowchart LR
+    P0[P0 Clean slate<br/>& local dev] --> P1[P1 Fix security<br/>& broken paths]
+    P1 --> P2[P2 Claude +<br/>new discovery]
+    P2 --> P3[P3 Outreach<br/>done right]
+    P3 --> P4[P4 Reply →<br/>meeting]
+    P4 --> P5[P5 Real analytics<br/>& learning]
+    P5 --> P6[P6 Production<br/>hardening]
+```
+
+---
+
+## Phase 0: Clean slate and local dev
+
+- [ ] Delete `back-end/data/`, root-level CSV/JSON artefacts, `Scraper_main.py`, `Intent.py`, `temp_placeholder.txt`, logs, `../test_*.py`, dead frontend files. Purge `back-end/data` and the CSVs from git history (`git filter-repo`) and force-push, since the repo is public (S6).
+- [ ] Rotate every key that has ever lived in `.env` / Render (Scrape.do was already rotated).
+- [ ] `back-end/.env.example` listing every variable from [07](07-deployment-and-config.md); delete `apiKey.env.example`; one loader (`pydantic-settings`) instead of scattered `os.getenv` and import-time reads.
+- [ ] `ENV=dev|prod`: in dev, `https_only`/`secure` off and `SameSite=Lax` (D3).
+- [ ] `docker-compose.yml` (MongoDB) + `make dev` / PowerShell script; `REACT_APP_API_BASE` defaults to localhost in dev.
+- [ ] **Bootstrap access** (F2): `BOOTSTRAP_ADMIN_EMAILS` lets listed emails sign in and get their own org. Decide whether self-serve signup is open (each new user gets their own org) or invite-only.
+- [ ] Pin `requirements.txt`; add `pytest`, `ruff`, `mongomock`; turn the audit smoke script into `tests/test_api_smoke.py`.
+
+**Done when:** a fresh clone runs locally with one command, you can log in with Google, and tests run in CI.
+
+## Phase 1: Fix security and broken paths
+
+- [ ] Tenant isolation everywhere (S1, S2): one helper `scoped(query, user)` used by every lead/email/campaign query; add `org_id` to `emails`; tests where org A tries to read/write org B for every endpoint.
+- [ ] Webhook auth (S3): Postmark basic-auth URL + secret check; drop or authenticate `/intent/webhooks/engagement`.
+- [ ] Role validation with an enum, owner-only ownership transfer (S4). Fail startup in prod if `SECRET_KEY`/`API_SECRET` are defaults (S5).
+- [ ] Fix B1–B4, B7, B8, B10–B12, B14 (each is a few lines). Consistent ID handling: helper `find_lead(id, org_id)`.
+- [ ] Frontend: silent refresh on 401 (F1), real URL routing in `Shell` with the splash only once per session (F4), line-buffered NDJSON parser (F5), logout cookie flags (F3), invite-only redirect (F2).
+- [ ] Remove fake analytics numbers (F8); show real counts or "not enough data yet".
+
+**Done when:** every endpoint is covered by an isolation test, no endpoint 500s in the smoke suite, and a session survives a day.
+
+## Phase 2: Claude and new discovery
+
+- [ ] LLM layer on the Claude API with structured outputs ([08](08-llm-and-claude.md)); `LLM_DRY_RUN` fixtures; small eval set (20 sites, 50 snippets, 30 replies).
+- [ ] **Discovery v2**: one Claude call per campaign with the web search tool, given the brief, returning `DiscoveredLead[]` (person, role, company, company domain, source URL, quoted evidence, intent score 0–100, reason). Compare against the Google-scrape path on 5 real campaigns before deleting it.
+- [ ] Background jobs: `jobs` collection + worker (start with a FastAPI background task, move to a proper queue/cron when needed). Leads are saved as they're found, with status `candidate`. The UI streams or polls job progress and can reconnect. The review modal reads saved candidates.
+- [ ] Intent scoring folded into discovery (one LLM verdict per lead with evidence); retire the substring rule score or keep it as a tiny feature.
+- [ ] Enrichment v2: resolve company domain properly, then a licensed email finder + verifier; guessed emails stay `unverified` and can't be sent to until verified.
+
+**Done when:** "Find Leads" on a real site returns ≥ 20 relevant, evidence-backed leads, survives a page refresh, and the scraping proxy is optional.
+
+## Phase 3: Outreach done right
+
+- [ ] Decide the sending channel (see decisions below). Recommended: connect the user's own Google Workspace / Microsoft 365 mailbox via OAuth and send from it, with per-mailbox daily caps; or a provider that allows cold outreach. Keep Postmark only for system mail (invites).
+- [ ] Every outbound email: unsubscribe link + footer with postal address; unsubscribe and "unsubscribe" replies set `do_not_contact` org-wide.
+- [ ] Campaign-linked sends (fix F6), sender identities stored per org (fix F7), reply threading with `In-Reply-To`/`References`.
+- [ ] **Sequences**: step 1 + up to 2 follow-ups at set intervals, auto-stopped by reply/bounce/unsubscribe; a scheduler sends due steps.
+- [ ] Human approval queue: AI drafts per lead, bulk approve/edit/send.
+
+**Done when:** a campaign can send a 3-step sequence to approved leads from a real mailbox, replies show up in the thread, and stop rules work.
+
+## Phase 4: Reply → meeting (the missing finish line)
+
+- [ ] On each inbound reply, Claude classifies it (existing categories + `question`) and **drafts the next reply** for approval.
+- [ ] Positive / `meeting` replies: the draft includes a booking link (Cal.com or Calendly per user) or proposed slots from the user's Google/Microsoft calendar free/busy; when booked (booking webhook or calendar event), create a `meetings` record and move the lead to `Meeting booked`.
+- [ ] `later` → snooze and follow up on the date; `referral` → create the referred contact as a new lead; `objection` → suggested handling; `unsubscribe` → do-not-contact.
+- [ ] Pipeline board: New → Contacted → Replied → Meeting booked → Won/Lost.
+
+**Done when:** a test prospect can reply "sure, let's talk", get a booking link in the approved reply, book, and the meeting appears in Connecttr.
+
+## Phase 5: Real analytics and learning
+
+- [ ] Event pipeline: every send/open/click/reply/bounce/meeting writes one `events` row (org, campaign, lead, variant, step, timestamp); dashboards read from it.
+- [ ] Analytics: funnel per campaign (found → contacted → replied → meetings), reply rate by variant/step/persona, best send hours.
+- [ ] Learning, only once data supports it: Thompson sampling over drafts per campaign, run by the scheduler; signal reinforcement from leads that reached meetings. Delete the logic in `predict.py` and `learning_service.py` that has no data behind it.
+
+**Done when:** every number on the analytics page comes from the database, and the variant chooser changes behaviour based on outcomes.
+
+## Phase 6: Production hardening
+
+- [ ] Same-site domains (`app.` / `api.`) or one origin, `SameSite=Lax` cookies (D2).
+- [ ] `render.yaml`, health checks, pinned runtime; GitHub Actions for tests + build; Sentry or similar; MongoDB backups.
+- [ ] Data retention + deletion (per lead and per org), privacy policy that matches what the app actually stores, DPA if you sell to EU customers.
+- [ ] Usage limits and costs per org (LLM tokens, searches, sends); billing if you're charging.
+- [ ] Vite migration for the frontend; split `CampaignManager.jsx` and `EmailHub.jsx`.
+
+---
+
+## Decisions only you can make
+
+1. **Sending channel**: user's own mailbox via OAuth (recommended for cold outreach), a cold-email-friendly provider, or Postmark for opt-in mail only.
+2. **Signup**: open self-serve vs invite-only beta.
+3. **Lead sources**: comfortable relying on Claude web search + licensed APIs, or do you want to keep Scrape.do/Google as a fallback despite the ToS risk?
+4. **Email finding**: which paid enrichment/verification provider, if any (affects per-lead cost).
+5. **Model budget**: stay on Opus 5.5 everywhere, or test Haiku 5.5 for high-volume classification once the eval exists.
+6. **Who it's for first**: the old data shows two very different ICPs (photography studios and AI consultancies). Picking one target customer makes prompt tuning and evals much easier.
