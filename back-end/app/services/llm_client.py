@@ -105,6 +105,7 @@ def llm_settings(task: str | None = None) -> dict:
     stop=stop_after_attempt(3),
     wait=wait_exponential(min=2, max=20),  # free tiers rate-limit per minute
     retry=retry_if_exception_type(LLMHTTPError),  # never retry config/auth errors
+    reraise=True,  # callers catch LLMHTTPError, not tenacity's RetryError
 )
 def call_llm(system: str, user: str, max_tokens: int = 1000, temperature: float = 0.0,
              task: str | None = None, json_mode: bool = False) -> str:

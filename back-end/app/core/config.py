@@ -13,7 +13,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-load_dotenv(BACKEND_DIR / ".env")
+# Tests set CONNECTTR_SKIP_DOTENV so a developer's real .env (keys, ENV=dev) never leaks in
+if not os.getenv("CONNECTTR_SKIP_DOTENV"):
+    load_dotenv(BACKEND_DIR / ".env")
 
 
 def _bool(name: str, default: bool = False) -> bool:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 # Settings must exist before app modules import them.
 os.environ.update({
+    "CONNECTTR_SKIP_DOTENV": "1",  # ignore back-end/.env: no real keys or settings in tests
     "ENV": "dev",
     "BACKEND_PUBLIC_URL": "http://localhost:8000",
     "FRONTEND_ORIGIN": "http://localhost:3000",

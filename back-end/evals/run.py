@@ -101,13 +101,15 @@ def eval_leads():
 def eval_briefs():
     from app.services.company_analyzer import analyze_company_brief
     from app.services.llm import LLMOutputError
+    from app.services.llm_client import LLMHTTPError
     rows = _load_jsonl("websites.jsonl")
     ok, unusable, misses = 0, 0, []
     for r in rows:
         try:
             b = analyze_company_brief(r["text"], website=f"https://{r['name'].lower().replace(' ', '')}.example.com")
-        except LLMOutputError:
+        except (LLMOutputError, LLMHTTPError) as e:
             unusable += 1
+            misses.append({"site": r["name"], "error": str(e)[:120]})
             continue
         text = json.dumps({k: b.get(k) for k in ("services", "icp_summary")}).lower()
         has_kw = any(k in text for k in r["expect_keywords"])

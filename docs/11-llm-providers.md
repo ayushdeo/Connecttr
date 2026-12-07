@@ -50,6 +50,16 @@ What the table shows:
 2. **When real prospects' data flows through it:** switch to a paid tier, which doesn't train on your data. **DeepSeek** (`deepseek`) is the cheapest. **Groq** or **Gemini paid** are good if you'd rather keep data with a US provider. Either way, expect under $1 a month at early volumes.
 3. **Before choosing for good:** build the small eval set from the Phase 2 checklist (20 sites, 50 snippets, 30 replies) and run it against two or three providers. Cheap models differ most on JSON reliability and email-writing quality, and the eval measures exactly that.
 
+## Eval results
+
+First run on 2026-12-07 with `python -m evals.run` (`back-end/evals/`), Gemini free tier:
+
+| Model | Replies (30) | Lead judge (40) | Briefs (10) | Cost at paid prices |
+|---|---|---|---|---|
+| `gemini-3.1-flash-lite` | 25/25 answered correctly; 5 calls failed (Google overloaded / free-tier rate limit) | 95% accuracy, 100% precision, 88% recall, every buyer had a real quote | 9/10 | ~$0.02 for the whole run |
+
+The two lead misses were real buyers scored just under the cutoff of 50 (a headshot request at 40, a wedding planner at 30), so the judge errs on the side of dropping leads rather than inventing them. The free tier is the weak point: Google returned "high demand" (503) and quota (429) errors during the run, which in the app means slower discovery jobs and the odd failed reply classification. Enabling billing on the Google project removes the free-tier limits; `gemini-2.5-flash` also works with the same key as a fallback model.
+
 ## Things cheap models get wrong, and what the code does about it
 
 | Problem | Handling |

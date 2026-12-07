@@ -88,3 +88,26 @@ def test_llm_openai_uses_completion_tokens(monkeypatch):
     out = llm_client.call_llm("sys", "user", max_tokens=200)
     assert llm_client.extract_json(out) == {"ok": True}
     assert "temperature" not in sent and sent["max_completion_tokens"] >= 200
+
+
+def test_llm_busy_provider_raises_http_error_after_retries(monkeypatch):
+    """After its retries call_llm raises LLMHTTPError (what callers catch), not tenacity's RetryError."""
+    import pytest
+    from app.services import llm_client
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_API_KEY", "k")
+    calls = []
+
+    class Busy:
+        status_code = 503
+        text = '{"error": {"message": "high demand"}}'
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(1)
+        return Busy()
+
+    monkeypatch.setattr(llm_client.requests, "post", fake_post)
+    monkeypatch.setattr(llm_client.call_llm.retry, "sleep", lambda s: None)
+    with pytest.raises(llm_client.LLMHTTPError, match="503"):
+        llm_client.call_llm("sys", "user")
+    assert len(calls) == 3
