@@ -97,5 +97,5 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 2. **Signup**: open self-serve vs invite-only beta.
 3. **Lead sources**: decided 2026-12-06: Serper.dev for search, Scrape.do kept as fallback ([12-search-providers.md](12-search-providers.md)).
 4. **Email finding**: which paid enrichment/verification provider, if any (affects per-lead cost).
-5. **Model budget**: pick a provider from [11](11-llm-providers.md). Gemini's free tier is the default for development; choose the paid provider once the eval exists.
+5. **Model budget**: decided 2026-12-12: stay on Gemini's free tier (`gemini-3.1-flash-lite`) for now; first eval results in [11](11-llm-providers.md). Revisit before real prospect data goes through it (free-tier data trains Google's models) or if rate limits slow discovery.
 6. **Who it's for first**: the old data shows two very different ICPs (photography studios and AI consultancies). Picking one target customer makes prompt tuning and evals much easier.
