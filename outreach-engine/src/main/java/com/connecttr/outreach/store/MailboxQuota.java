@@ -32,9 +32,11 @@ public class MailboxQuota {
 
     /** Takes one send slot for today; false if the mailbox already hit {@code cap}. */
     public boolean tryAcquire(String orgId, String fromEmail, LocalDate day, int cap) {
+        if (cap < 1) {
+            return false;
+        }
         String key = key(orgId, fromEmail, day);
-        Query underCap = new Query(where("_id").is(key).and("count").lt(cap));
-        if (mongo.updateFirst(underCap, new Update().inc("count", 1), COLLECTION).getMatchedCount() == 1) {
+        if (incrementUnderCap(key, cap)) {
             return true;
         }
         try {
@@ -42,10 +44,17 @@ public class MailboxQuota {
             mongo.insert(new Document("_id", key).append("org_id", orgId).append("from_email", normalize(fromEmail))
                     .append("day", day.toString()).append("count", 1)
                     .append("created_at", Date.from(day.atStartOfDay().toInstant(ZoneOffset.UTC))), COLLECTION);
-            return cap >= 1;
-        } catch (DuplicateKeyException exists) {
-            return false; // the document exists and is at the cap
+            return true;
+        } catch (DuplicateKeyException createdMeanwhile) {
+            // Another worker created today's counter between our update and insert:
+            // that doesn't mean the cap is reached, so try the conditional update again.
+            return incrementUnderCap(key, cap);
         }
+    }
+
+    private boolean incrementUnderCap(String key, int cap) {
+        Query underCap = new Query(where("_id").is(key).and("count").lt(cap));
+        return mongo.updateFirst(underCap, new Update().inc("count", 1), COLLECTION).getMatchedCount() == 1;
     }
 
     /** Gives a slot back when the send it was taken for did not happen. */

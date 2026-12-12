@@ -216,6 +216,27 @@ class OutreachWorkerIntegrationTest {
         assertThat(sender.sent).hasSize(40).doesNotHaveDuplicates();
     }
 
+    @Test
+    void mailboxCapHoldsUnderConcurrency() throws Exception {
+        var day = NOW.atZone(ZoneOffset.UTC).toLocalDate();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        List<Callable<Boolean>> takers = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            takers.add(() -> quota.tryAcquire("orgA", "me@studio.example.com", day, 7));
+        }
+        long granted = pool.invokeAll(takers).stream().filter(f -> {
+            try {
+                return f.get();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }).count();
+        pool.shutdown();
+
+        assertThat(granted).isEqualTo(7);
+        assertThat(quota.used("orgA", "me@studio.example.com", day)).isEqualTo(7);
+    }
+
     /** Records sends instead of emailing; can be told to fail. */
     static class FakeSender implements EmailSender {
         final List<String> sent = java.util.Collections.synchronizedList(new ArrayList<>());
