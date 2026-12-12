@@ -26,3 +26,13 @@ back-end/data/
 
 # Eval run outputs (python -m evals.run)
 back-end/evals/results/
+
+# Java build output
+outreach-engine/target/
+
+# Terraform: providers, state (holds secrets) and local variable files
+infra/**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+infra/aws/backend.tf

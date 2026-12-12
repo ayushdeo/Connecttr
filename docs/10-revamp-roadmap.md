@@ -59,8 +59,8 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 - [ ] Decide the sending channel (see decisions below). Recommended: connect the user's own Google Workspace / Microsoft 365 mailbox via OAuth and send from it, with per-mailbox daily caps; or a provider that allows cold outreach. Keep Postmark only for system mail (invites).
 - [ ] Every outbound email: unsubscribe link + footer with postal address; unsubscribe and "unsubscribe" replies set `do_not_contact` org-wide.
 - [ ] Campaign-linked sends (fix F6), sender identities stored per org (fix F7), reply threading with `In-Reply-To`/`References`.
-- [ ] **Sequences**: step 1 + up to 2 follow-ups at set intervals, auto-stopped by reply/bounce/unsubscribe; a scheduler sends due steps.
-- [ ] Human approval queue: AI drafts per lead, bulk approve/edit/send.
+- [x] **Sequences**: step 1 + up to 2 follow-ups at set intervals, auto-stopped by reply/bounce/unsubscribe; a scheduler sends due steps. The scheduler is the Java outreach engine ([outreach-engine/](../outreach-engine/README.md)): atomic claims, per-mailbox daily caps, retries, stop rules, dry-run sender by default.
+- [~] Human approval queue: API done (`/sequences/enroll`, `/queue`, `/approve`, edit, `/cancel`); still needs the UI and AI drafts for the follow-up steps.
 
 **Done when:** a campaign can send a 3-step sequence to approved leads from a real mailbox, replies show up in the thread, and stop rules work.
 
@@ -84,7 +84,7 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 ## Phase 6: Production hardening
 
 - [ ] Same-site domains (`app.` / `api.`) or one origin, `SameSite=Lax` cookies (D2).
-- [ ] `render.yaml`, health checks, pinned runtime; GitHub Actions for tests + build; Sentry or similar; MongoDB backups.
+- [~] Deployment: AWS (ECS Fargate + CloudFront + Terraform + OIDC deploys) is written up in [13-aws-deployment.md](13-aws-deployment.md) and replaces Render; not applied yet. GitHub Actions runs Python, Java, frontend and Terraform checks. Still to do: Sentry or similar, MongoDB backups.
 - [ ] Data retention + deletion (per lead and per org), privacy policy that matches what the app actually stores, DPA if you sell to EU customers.
 - [ ] Usage limits and costs per org (LLM tokens, searches, sends); billing if you're charging.
 - [ ] Vite migration for the frontend; split `CampaignManager.jsx` and `EmailHub.jsx`.

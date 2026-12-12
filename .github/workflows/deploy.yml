@@ -1,0 +1,90 @@
+# Deploys Connecttr to AWS (docs/13-aws-deployment.md). Manual for now: run it
+# from the Actions tab once `terraform apply` has created the infrastructure and
+# the repository variables below are set (terraform output github_actions_variables).
+name: Deploy to AWS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC: short-lived AWS credentials, no stored keys
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  images:
+    # Fargate tasks run on ARM (Graviton); build natively on an ARM runner
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        include:
+          - service: api
+            context: back-end
+            repository_var: ECR_API_REPOSITORY
+          - service: outreach-engine
+            context: outreach-engine
+            repository_var: ECR_ENGINE_REPOSITORY
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        env:
+          REPO: ${{ vars[matrix.repository_var] }}
+        run: |
+          docker build -t "$REPO:${GITHUB_SHA}" -t "$REPO:latest" "${{ matrix.context }}"
+          docker push "$REPO:${GITHUB_SHA}"
+          docker push "$REPO:latest"
+
+  services:
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Roll out the new images
+        run: |
+          for svc in api outreach-engine; do
+            aws ecs update-service --cluster "${{ vars.ECS_CLUSTER }}" --service "$svc" --force-new-deployment > /dev/null
+          done
+          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" --services api outreach-engine
+
+  frontend:
+    needs: services
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front-end/package-lock.json
+      - name: Build
+        working-directory: front-end
+        run: npm ci && npm run build
+        env:
+          CI: "false"
+          REACT_APP_API_BASE: /api # same origin: CloudFront sends /api/* to the load balancer
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload and invalidate
+        run: |
+          # hashed assets cache for a year; index.html is always revalidated
+          aws s3 sync front-end/build "s3://${{ vars.FRONTEND_BUCKET }}" --delete --exclude index.html \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp front-end/build/index.html "s3://${{ vars.FRONTEND_BUCKET }}/index.html" \
+            --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/index.html" > /dev/null

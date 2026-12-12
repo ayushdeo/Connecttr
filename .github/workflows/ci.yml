@@ -39,3 +39,30 @@ jobs:
       - run: npm run build
         env:
           CI: "false"
+
+  outreach-engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: outreach-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Unit tests plus the MongoDB integration tests (Testcontainers uses the runner's Docker)
+      - run: mvn -B verify
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate

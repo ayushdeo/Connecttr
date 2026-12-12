@@ -1,4 +1,6 @@
-# Local MongoDB for development: docker compose up -d mongo
+# Local development.
+#   docker compose up -d mongo                 # just the database (run the API with uvicorn yourself)
+#   docker compose --profile full up --build   # database + API + outreach engine
 services:
   mongo:
     image: mongo:7
@@ -6,5 +8,27 @@ services:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
+
+  api:
+    profiles: ["full"]
+    build: ./back-end
+    env_file: ./back-end/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+    ports:
+      - "8000:8000"
+    depends_on: [mongo]
+
+  outreach-engine:
+    profiles: ["full"]
+    build: ./outreach-engine
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-kodingbolte_db}
+      OUTREACH_SENDER: log   # dry run: logs emails instead of sending
+    ports:
+      - "8081:8081"
+    depends_on: [mongo]
+
 volumes:
   mongo-data:

@@ -86,6 +86,9 @@ app.include_router(campaigns_router)
 app.include_router(campaign_store_router)
 app.include_router(emailhub_router)
 
+from app.api.sequences import router as sequences_router
+app.include_router(sequences_router)
+
 from app.api.auth import router as auth_router
 app.include_router(auth_router)
 

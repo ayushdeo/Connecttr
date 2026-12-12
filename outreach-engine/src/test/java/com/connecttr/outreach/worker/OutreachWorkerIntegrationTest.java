@@ -1,0 +1,236 @@
+package com.connecttr.outreach.worker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.data.mongodb.core.query.Criteria.where;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import org.bson.Document;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mongodb.MongoDBContainer;
+
+import com.connecttr.outreach.config.OutreachProperties;
+import com.connecttr.outreach.model.MessageStatus;
+import com.connecttr.outreach.model.OutboundMessage;
+import com.connecttr.outreach.send.EmailSender;
+import com.connecttr.outreach.send.SendException;
+import com.connecttr.outreach.store.MailboxQuota;
+import com.connecttr.outreach.store.OutboundStore;
+import com.mongodb.client.MongoClients;
+
+/** The send loop against a real MongoDB (Testcontainers; skipped when Docker isn't running). */
+@Testcontainers(disabledWithoutDocker = true)
+class OutreachWorkerIntegrationTest {
+
+    @Container
+    static final MongoDBContainer MONGO = new MongoDBContainer("mongo:7");
+
+    private static final Instant NOW = Instant.parse("2026-12-14T15:00:00Z");
+
+    private MongoTemplate mongo;
+    private OutboundStore store;
+    private MailboxQuota quota;
+    private FakeSender sender;
+
+    @BeforeEach
+    void setUp() {
+        mongo = new MongoTemplate(MongoClients.create(MONGO.getConnectionString()), "outreach_test");
+        mongo.getDb().drop();
+        store = new OutboundStore(mongo);
+        store.ensureIndexes();
+        quota = new MailboxQuota(mongo);
+        sender = new FakeSender();
+        lead("lead1", "maya@brightside.example.com");
+    }
+
+    private OutreachWorker worker(int dailyCap) {
+        var props = new OutreachProperties(Duration.ofSeconds(30), 20, Duration.ofMinutes(5), 3, dailyCap, "log",
+                "test-worker", null);
+        return new OutreachWorker(store, quota, sender, props, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private void lead(String id, String email) {
+        mongo.insert(new Document("id", id).append("org_id", "orgA").append("email", email).append("status", "New"),
+                OutboundStore.LEADS);
+    }
+
+    private void message(String id, String leadId, int step, int delayDays, Instant sendAfter) {
+        mongo.insert(new Document("id", id).append("org_id", "orgA").append("campaign_id", "camp1")
+                .append("lead_id", leadId).append("step", step).append("delay_days", delayDays)
+                .append("from_email", "me@studio.example.com").append("subject", "Step " + step)
+                .append("body", "Hello").append("status", MessageStatus.APPROVED)
+                .append("send_after", sendAfter == null ? null : Date.from(sendAfter)).append("attempts", 0),
+                OutboundStore.MESSAGES);
+    }
+
+    private Document msg(String id) {
+        return mongo.findOne(new Query(where("id").is(id)), Document.class, OutboundStore.MESSAGES);
+    }
+
+    @Test
+    void sendsDueStepAndSchedulesTheNextOne() {
+        message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
+        message("s2", "lead1", 2, 3, null);
+
+        assertThat(worker(30).runOnce()).isEqualTo(1);
+
+        assertThat(sender.sent).containsExactly("s1->maya@brightside.example.com");
+        Document s1 = msg("s1");
+        assertThat(s1.getString("status")).isEqualTo(MessageStatus.SENT);
+        assertThat(s1.getString("provider_msg_id")).isEqualTo("fake-s1");
+        // step 2 is now due three days after step 1 went out
+        assertThat(msg("s2").getDate("send_after").toInstant()).isEqualTo(NOW.plus(Duration.ofDays(3)));
+        // the email shows up in the lead's thread, and the lead moved on
+        Document email = mongo.findOne(new Query(where("outbound_message_id").is("s1")), Document.class, "emails");
+        assertThat(email.getString("direction")).isEqualTo("outbound");
+        Document lead = mongo.findOne(new Query(where("id").is("lead1")), Document.class, "leads");
+        assertThat(lead.getString("status")).isEqualTo("Sent");
+    }
+
+    @Test
+    void notYetDueMessagesWait() {
+        message("s1", "lead1", 1, 0, NOW.plusSeconds(600));
+        assertThat(worker(30).runOnce()).isZero();
+        assertThat(sender.sent).isEmpty();
+    }
+
+    @Test
+    void replyStopsTheRestOfTheSequence() {
+        mongo.updateFirst(new Query(where("id").is("lead1")),
+                new org.springframework.data.mongodb.core.query.Update().set("sequence_active", false)
+                        .set("sequence_reason_stopped", "replied"), "leads");
+        message("s2", "lead1", 2, 3, NOW.minusSeconds(5));
+        message("s3", "lead1", 3, 4, null);
+
+        worker(30).runOnce();
+
+        assertThat(sender.sent).isEmpty();
+        assertThat(msg("s2").getString("status")).isEqualTo(MessageStatus.CANCELLED);
+        assertThat(msg("s3").getString("status")).isEqualTo(MessageStatus.CANCELLED);
+        assertThat(msg("s3").getString("last_error")).isEqualTo("replied");
+    }
+
+    @Test
+    void dailyCapPushesExtraSendsToTomorrow() {
+        for (int i = 1; i <= 3; i++) {
+            lead("lead" + (i + 10), "p" + i + "@example.com");
+            message("c" + i, "lead" + (i + 10), 1, 0, NOW.minusSeconds(100 - i));
+        }
+
+        worker(2).runOnce();
+
+        assertThat(sender.sent).hasSize(2);
+        Document waiting = msg("c3");
+        assertThat(waiting.getString("status")).isEqualTo(MessageStatus.APPROVED);
+        assertThat(waiting.getDate("send_after").toInstant()).isAfterOrEqualTo(Instant.parse("2026-12-15T00:00:00Z"));
+        assertThat(waiting.getInteger("attempts")).isZero(); // waiting for the cap isn't a failed attempt
+        assertThat(quota.used("orgA", "ME@studio.example.com", NOW.atZone(ZoneOffset.UTC).toLocalDate())).isEqualTo(2);
+    }
+
+    @Test
+    void transientErrorRetriesThenFails() {
+        sender.failWith = new SendException("Postmark HTTP 503", true);
+        message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
+
+        worker(30).runOnce();
+        Document afterFirst = msg("s1");
+        assertThat(afterFirst.getString("status")).isEqualTo(MessageStatus.APPROVED);
+        assertThat(afterFirst.getDate("send_after").toInstant()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
+        assertThat(quota.used("orgA", "me@studio.example.com", NOW.atZone(ZoneOffset.UTC).toLocalDate())).isZero();
+
+        // the third attempt is the last one
+        mongo.updateFirst(new Query(where("id").is("s1")),
+                new org.springframework.data.mongodb.core.query.Update().set("attempts", 2)
+                        .set("send_after", Date.from(NOW.minusSeconds(1))), OutboundStore.MESSAGES);
+        worker(30).runOnce();
+        assertThat(msg("s1").getString("status")).isEqualTo(MessageStatus.FAILED);
+    }
+
+    @Test
+    void permanentErrorFailsAtOnce() {
+        sender.failWith = new SendException("Postmark HTTP 422: Inactive recipient", false);
+        message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
+        worker(30).runOnce();
+        assertThat(msg("s1").getString("status")).isEqualTo(MessageStatus.FAILED);
+        assertThat(msg("s1").getString("last_error")).contains("Inactive recipient");
+    }
+
+    @Test
+    void crashedMidSendGoesToReviewNotResent() {
+        message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
+        mongo.updateFirst(new Query(where("id").is("s1")),
+                new org.springframework.data.mongodb.core.query.Update().set("status", MessageStatus.SENDING)
+                        .set("lease_until", Date.from(NOW.minusSeconds(1))), OutboundStore.MESSAGES);
+
+        worker(30).runOnce();
+
+        assertThat(sender.sent).isEmpty();
+        assertThat(msg("s1").getString("status")).isEqualTo(MessageStatus.NEEDS_REVIEW);
+    }
+
+    @Test
+    void otherOrgsLeadIsNeverUsed() {
+        mongo.insert(new Document("id", "leadX").append("org_id", "orgB").append("email", "x@example.com"),
+                OutboundStore.LEADS);
+        message("s1", "leadX", 1, 0, NOW.minusSeconds(60)); // orgA message pointing at orgB's lead
+        worker(30).runOnce();
+        assertThat(sender.sent).isEmpty();
+        assertThat(msg("s1").getString("status")).isEqualTo(MessageStatus.FAILED);
+    }
+
+    @Test
+    void concurrentWorkersNeverSendTheSameMessageTwice() throws Exception {
+        for (int i = 0; i < 40; i++) {
+            lead("bulk" + i, "b" + i + "@example.com");
+            message("b" + i, "bulk" + i, 1, 0, NOW.minusSeconds(60));
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        List<Callable<Integer>> workers = new ArrayList<>();
+        for (int w = 0; w < 4; w++) {
+            workers.add(() -> worker(1000).runOnce());
+        }
+        int handled = pool.invokeAll(workers).stream().mapToInt(f -> {
+            try {
+                return f.get();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }).sum();
+        pool.shutdown();
+
+        assertThat(handled).isEqualTo(40);
+        assertThat(sender.sent).hasSize(40).doesNotHaveDuplicates();
+    }
+
+    /** Records sends instead of emailing; can be told to fail. */
+    static class FakeSender implements EmailSender {
+        final List<String> sent = java.util.Collections.synchronizedList(new ArrayList<>());
+        SendException failWith;
+
+        @Override
+        public String name() {
+            return "fake";
+        }
+
+        @Override
+        public String send(OutboundMessage m, String toEmail) throws SendException {
+            if (failWith != null) throw failWith;
+            sent.add(m.id() + "->" + toEmail);
+            return "fake-" + m.id();
+        }
+    }
+}

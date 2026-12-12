@@ -44,6 +44,13 @@ def create_indexes():
     emails.create_index("provider_msg_id")
     print(" Emails indexes created.")
 
+    # OUTBOUND MESSAGES (sequences; sent by outreach-engine, which creates the same indexes)
+    om = get_database()["outbound_messages"]
+    om.create_index("id", unique=True)
+    om.create_index([("org_id", 1), ("campaign_id", 1), ("lead_id", 1), ("step", 1)], unique=True)
+    om.create_index([("status", 1), ("send_after", 1)])
+    print(" Outbound message indexes created.")
+
     # CAMPAIGNS
     campaigns = get_campaigns_collection()
     campaigns.create_index("id", unique=True)
