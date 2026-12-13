@@ -15,6 +15,8 @@ def seq(db, two_orgs):
     db.campaigns.insert_one({"id": "cA", "org_id": two_orgs["org_a"], "name": "A campaign"})
     db.leads.insert_one({"id": "leadA", "org_id": two_orgs["org_a"], "campaign_id": "cA", "name": "Maya",
                          "email": "maya@brightside.example.com", "status": "New"})
+    db.outreach_settings.insert_one({"org_id": two_orgs["org_a"], "postal_address": "1 Main St, Springfield",
+                                     "company_name": "Studio", "senders": [{"name": "Me", "email": "me@studio.example.com"}]})
     return two_orgs
 
 
@@ -98,3 +100,58 @@ def test_validation(client, seq):
     assert _enroll(client, seq["auth_a"], steps=[]).status_code == 422
     assert _enroll(client, seq["auth_a"], steps=STEPS + STEPS[:1]).status_code == 422
     assert _enroll(client, seq["auth_a"], from_email="not-an-email").status_code == 422
+
+
+def test_sender_must_be_one_of_the_orgs_senders(client, seq):
+    r = _enroll(client, seq["auth_a"], from_email="someone@else.example.com")
+    assert r.status_code == 400 and "sender" in r.json()["detail"]
+
+
+def test_approve_needs_postal_address_and_adds_footer(client, db, seq):
+    ids = [m["id"] for m in _enroll(client, seq["auth_a"]).json()["messages"]]
+    db.outreach_settings.update_one({"org_id": seq["org_a"]}, {"$set": {"postal_address": ""}})
+    r = client.post("/sequences/approve", json={"message_ids": ids}, headers=seq["auth_a"])
+    assert r.status_code == 400 and "postal address" in r.json()["detail"]
+    db.outreach_settings.update_one({"org_id": seq["org_a"]}, {"$set": {"postal_address": "1 Main St"}})
+    client.post("/sequences/approve", json={"message_ids": ids}, headers=seq["auth_a"])
+    m = db.outbound_messages.find_one({"id": ids[0]})
+    assert "/u/" in m["unsubscribe_url"] and "1 Main St" in m["footer"] and m["unsubscribe_url"] in m["footer"]
+    assert m["body"] == STEPS[0]["body"]  # the footer is added at send time, not into the editable text
+
+
+def test_suppressed_address_cannot_be_enrolled(client, db, seq):
+    db.suppressions.insert_one({"org_id": seq["org_a"], "email": "maya@brightside.example.com"})
+    assert _enroll(client, seq["auth_a"]).status_code == 400
+
+
+def test_generate_writes_ai_drafts_and_skips_with_reasons(client, db, seq, monkeypatch):
+    monkeypatch.setenv("LLM_DRY_RUN", "1")
+    db.leads.insert_one({"id": "noEmail", "org_id": seq["org_a"], "campaign_id": "cA", "name": "No Email"})
+    r = client.post("/sequences/generate", headers=seq["auth_a"], json={
+        "campaign_id": "cA", "lead_ids": ["leadA", "noEmail", "missing"], "from_email": "me@studio.example.com"})
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert [c["lead_id"] for c in out["created"]] == ["leadA"]
+    steps = out["created"][0]["messages"]
+    assert [m["step"] for m in steps] == [1, 2, 3] and steps[1]["subject"].startswith("Re:")
+    assert all(m["status"] == "draft" and m["source"] == "ai" for m in steps)
+    assert {s["lead_id"]: s["reason"] for s in out["skipped"]} == {
+        "noEmail": "Lead has no email address", "missing": "Lead not found"}
+
+
+def test_generate_keeps_a_given_first_email(client, seq, monkeypatch):
+    monkeypatch.setenv("LLM_DRY_RUN", "1")
+    first = {"subject": "My own subject", "body": "My own opening email, written by hand."}
+    r = client.post("/sequences/generate", headers=seq["auth_a"], json={
+        "campaign_id": "cA", "lead_ids": ["leadA"], "from_email": "me@studio.example.com", "first_email": first})
+    step1 = r.json()["created"][0]["messages"][0]
+    assert step1["subject"] == "My own subject" and step1["body"].startswith("My own opening email")
+
+
+def test_candidates_say_who_can_be_enrolled(client, db, seq):
+    db.leads.insert_one({"id": "noEmail", "org_id": seq["org_a"], "campaign_id": "cA", "name": "N"})
+    _enroll(client, seq["auth_a"])
+    rows = {r["id"]: r for r in client.get("/sequences/candidates?campaign_id=cA", headers=seq["auth_a"]).json()}
+    assert rows["leadA"]["blocked"] is None and rows["leadA"]["sequence"] == {"draft": 3}
+    assert rows["noEmail"]["blocked"] == "Lead has no email address"
+    assert client.get("/sequences/candidates?campaign_id=cA", headers=seq["auth_b"]).status_code == 404

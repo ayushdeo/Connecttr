@@ -115,3 +115,43 @@ class CandidateVerdict(BaseModel):
 
 class CandidateVerdicts(BaseModel):
     verdicts: list[CandidateVerdict]
+
+
+class SequenceStep(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=20)
+    delay_days: int = 0
+
+    @field_validator("delay_days", mode="before")
+    @classmethod
+    def _delay(cls, v):
+        try:
+            return max(0, min(30, int(float(v))))
+        except (TypeError, ValueError):
+            return 3
+
+
+class SequenceDraft(BaseModel):
+    steps: list[SequenceStep] = Field(min_length=1, max_length=3)
+
+
+class ReplyDraft(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=10)
+    # filled in for `later` and `referral` replies; empty otherwise
+    follow_up_date: str = ""
+    referral_name: str = ""
+    referral_email: str = ""
+
+    @field_validator("follow_up_date", mode="before")
+    @classmethod
+    def _date(cls, v):
+        import re
+        v = str(v or "").strip()
+        return v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else ""
+
+    @field_validator("referral_email", mode="before")
+    @classmethod
+    def _ref_email(cls, v):
+        v = str(v or "").strip()
+        return v if "@" in v and " " not in v else ""

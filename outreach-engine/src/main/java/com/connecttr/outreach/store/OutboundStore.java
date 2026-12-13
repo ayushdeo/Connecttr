@@ -31,6 +31,7 @@ public class OutboundStore {
     public static final String MESSAGES = "outbound_messages";
     public static final String LEADS = "leads";
     public static final String EMAILS = "emails";
+    public static final String EVENTS = "events";
 
     private final MongoTemplate mongo;
 
@@ -160,7 +161,7 @@ public class OutboundStore {
                 .append("to_email", toEmail)
                 .append("from_email", m.fromEmail())
                 .append("subject", m.subject())
-                .append("text", m.body())
+                .append("text", m.fullBody())
                 .append("sequence_step", m.step())
                 .append("outbound_message_id", m.id())
                 // the Python API stores epoch seconds here (time.time())
@@ -169,8 +170,24 @@ public class OutboundStore {
         mongo.insert(email, EMAILS);
 
         Query byId = new Query(where("_id").is(lead.get("_id")).and("org_id").is(m.orgId()));
-        mongo.updateFirst(byId, new Update().set("status", "Sent").set("sequence_step", m.step())
+        mongo.updateFirst(byId, new Update().set("sequence_step", m.step())
                 .set("last_contacted_at", now.toEpochMilli() / 1000.0), LEADS);
+        // a follow-up must not move an "Opened" or "Responded" lead back to "Sent"
+        Query notContactedYet = new Query(where("_id").is(lead.get("_id")).and("org_id").is(m.orgId())
+                .orOperator(where("status").exists(false), where("status").in("New", "Needs Email", "Sent")));
+        mongo.updateFirst(notContactedYet, new Update().set("status", "Sent"), LEADS);
+
+        // one analytics event per send, same shape the Python API writes (app/services/events.py)
+        mongo.insert(new Document()
+                .append("id", UUID.randomUUID().toString().replace("-", ""))
+                .append("org_id", m.orgId())
+                .append("type", "sent")
+                .append("lead_id", m.leadId())
+                .append("campaign_id", m.campaignId())
+                .append("step", m.step())
+                .append("variant", null)
+                .append("at", Date.from(now))
+                .append("meta", new Document("provider", provider).append("message_id", m.id())), EVENTS);
     }
 
     private void update(OutboundMessage m, String expectedStatus, Update u) {

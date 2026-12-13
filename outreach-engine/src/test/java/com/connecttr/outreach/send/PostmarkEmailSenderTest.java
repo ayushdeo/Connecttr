@@ -27,7 +27,8 @@ class PostmarkEmailSenderTest {
     private HttpServer server;
 
     private final OutboundMessage message = new OutboundMessage("m1", "orgA", "camp1", "lead1", 2, 3,
-            "me@studio.example.com", null, "Following up", "Hi Maya, ...", "sending", null, 1);
+            "me@studio.example.com", null, "Following up", "Hi Maya, ...", "sending", null, 1,
+            "--\nStudio, 1 Main St\nUnsubscribe: https://app.example.com/api/u/tok", "https://app.example.com/api/u/tok");
 
     @AfterEach
     void stop() {
@@ -65,6 +66,18 @@ class PostmarkEmailSenderTest {
         assertThat(sent.path("ReplyTo").asString()).isEqualTo("r+camp1.lead1@reply.example.com");
         assertThat(sent.path("MessageStream").asString()).isEqualTo("broadcast");
         assertThat(sent.path("Headers").toString()).contains("X-Lead-ID", "lead1", "X-Campaign-ID", "camp1");
+    }
+
+    @Test
+    void addsFooterAndOneClickUnsubscribe() throws Exception {
+        var seen = new AtomicReference<String>();
+        var sender = senderReplying(200, "{\"MessageID\":\"pm-1\"}", seen, new AtomicReference<>());
+        sender.send(message, "maya@brightside.example.com");
+
+        JsonNode sent = json.readTree(seen.get());
+        assertThat(sent.path("TextBody").asString()).startsWith("Hi Maya, ...\n--").contains("1 Main St");
+        assertThat(sent.path("Headers").toString())
+                .contains("List-Unsubscribe", "<https://app.example.com/api/u/tok>", "List-Unsubscribe=One-Click");
     }
 
     @Test

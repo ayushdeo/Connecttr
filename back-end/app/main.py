@@ -89,6 +89,15 @@ app.include_router(emailhub_router)
 from app.api.sequences import router as sequences_router
 app.include_router(sequences_router)
 
+from app.api.outreach import router as outreach_router
+app.include_router(outreach_router)
+
+from app.api.meetings import router as meetings_router
+app.include_router(meetings_router)
+
+from app.api.analytics import router as analytics_router
+app.include_router(analytics_router)
+
 from app.api.auth import router as auth_router
 app.include_router(auth_router)
 

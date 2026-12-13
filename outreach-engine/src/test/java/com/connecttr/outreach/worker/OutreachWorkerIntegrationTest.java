@@ -99,6 +99,21 @@ class OutreachWorkerIntegrationTest {
         assertThat(email.getString("direction")).isEqualTo("outbound");
         Document lead = mongo.findOne(new Query(where("id").is("lead1")), Document.class, "leads");
         assertThat(lead.getString("status")).isEqualTo("Sent");
+        // and analytics got one "sent" event for step 1
+        Document event = mongo.findOne(new Query(where("type").is("sent")), Document.class, OutboundStore.EVENTS);
+        assertThat(event.getString("lead_id")).isEqualTo("lead1");
+        assertThat(event.getInteger("step")).isEqualTo(1);
+    }
+
+    @Test
+    void followUpDoesNotMoveAnOpenedLeadBackToSent() {
+        mongo.updateFirst(new Query(where("id").is("lead1")),
+                new org.springframework.data.mongodb.core.query.Update().set("status", "Opened"), "leads");
+        message("s2", "lead1", 2, 3, NOW.minusSeconds(5));
+        worker(30).runOnce();
+        Document lead = mongo.findOne(new Query(where("id").is("lead1")), Document.class, "leads");
+        assertThat(lead.getString("status")).isEqualTo("Opened");
+        assertThat(lead.getInteger("sequence_step")).isEqualTo(2);
     }
 
     @Test

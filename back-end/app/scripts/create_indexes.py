@@ -110,6 +110,21 @@ def create_indexes():
     cands.create_index([("org_id", 1), ("campaign_id", 1), ("job_id", 1), ("status", 1)])
     print(" Discovery job indexes created.")
 
+    # Phases 3-5: outreach settings, suppressions, meetings, analytics events
+    db = get_database()
+    db["outreach_settings"].create_index("org_id", unique=True)
+    db["outreach_settings"].create_index("booking_webhook_id", sparse=True)
+    db["suppressions"].create_index([("org_id", 1), ("email", 1)], unique=True)
+    db["meetings"].create_index("id", unique=True)
+    db["meetings"].create_index([("org_id", 1), ("external_id", 1)], sparse=True)
+    db["meetings"].create_index([("org_id", 1), ("status", 1), ("start_time", 1)])
+    db["events"].create_index([("org_id", 1), ("at", -1)])
+    db["events"].create_index([("org_id", 1), ("campaign_id", 1), ("type", 1)])
+    db["events"].create_index([("org_id", 1), ("dedupe_key", 1)], unique=True,
+                              partialFilterExpression={"dedupe_key": {"$type": "string"}})
+    db["emails"].create_index([("org_id", 1), ("direction", 1), ("created_at", -1)])
+    print(" Outreach, meetings and events indexes created.")
+
     print("Done.")
 
 if __name__ == "__main__":

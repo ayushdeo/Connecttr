@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Request, Body
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Body
 from pydantic import BaseModel, EmailStr
 import time, uuid, os, json
 from typing import List, Optional, Dict, Any
@@ -19,6 +19,10 @@ from app.core.deps import get_current_user_with_org
 from app.core.tenancy import find_lead, get_lead_or_404, find_campaign, doc_filter, public_id, to_jsonable
 from app.core.webhooks import verify_postmark_basic_auth
 from app.models.user_model import UserInDB
+from app.services import outreach_settings as ost
+from app.services.events import record_event
+from app.services.reply_handling import draft_reply, on_inbound
+from app.services.suppression import is_suppressed, stop_sequence, suppress
 
 # ---- models
 class Lead(BaseModel):
@@ -44,6 +48,7 @@ class SendReq(BaseModel):
     to_email: Optional[EmailStr] = None  # Added for manual sends
     choice: str  # "A" | "B" | "C"
     draft: dict   # {subject, body}
+    reply_to_message_id: Optional[str] = None  # inbound message this answers (marks it answered)
 
 # ---- leads
 @router.get("/leads")
@@ -90,30 +95,26 @@ from datetime import datetime
 from app.services.campaign_health import check_campaign_health
 from app.services.experiments import thompson_select
 
-def select_template_variant(org_id: str, campaign_id: str) -> str:
-    """
-    Phase 3: Experimentation Mode Toggle
-    """
+VARIANTS = ["A", "B", "C"]
+
+
+def variant_stats(org_id: str, campaign_id: str) -> list[dict]:
+    """Per variant: leads who got it and leads who replied after it, from `events` (Phase 5)."""
     db = get_database()
-    col = db["template_performance"]
-    mode = os.getenv("EXPERIMENT_MODE", "production")
-    
-    if mode == "research":
-        variants = list(col.find({"org_id": org_id, "campaign_id": campaign_id}))
-        if not variants:
-            return random.choice(["A", "B", "C"])
-        return thompson_select(variants)
-        
-    # Standard Production Logic: Batch Bayesian (95/5 Biased Exploitation)
-    promoted = col.find_one({"org_id": org_id, "campaign_id": campaign_id, "is_promoted": True})
-    if promoted:
-        if random.random() < 0.95:
-            return promoted["template_variant"]
-            
-    best = col.find_one({"org_id": org_id, "campaign_id": campaign_id}, sort=[("conversion_rate", -1)])
-    if not best or random.random() < 0.20:
-        return random.choice(["A", "B", "C"])
-    return best.get("template_variant", "A")
+    sent, replied = {v: set() for v in VARIANTS}, {v: set() for v in VARIANTS}
+    for e in db["events"].find({"org_id": org_id, "campaign_id": campaign_id,
+                                "type": {"$in": ["sent", "replied"]}, "variant": {"$in": VARIANTS}}):
+        (sent if e["type"] == "sent" else replied)[e["variant"]].add(e.get("lead_id"))
+    return [{"template_variant": v, "sent": len(sent[v]), "positive_replies": len(replied[v] & sent[v])}
+            for v in VARIANTS]
+
+
+def select_template_variant(org_id: str, campaign_id: str) -> str:
+    """"Auto" picks a draft variant by Thompson sampling over reply rates
+    (Beta(1 + replies, 1 + sends - replies) per variant). With no data every
+    variant has the same prior, so the choice is uniform until replies come in."""
+    return thompson_select(variant_stats(org_id, campaign_id))
+
 
 @router.post("/send")
 @limiter.limit("20/hour")
@@ -157,7 +158,9 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
 
     # Applies to manual sends too: never email someone who opted out or bounced
     if lead.get("do_not_contact"): raise HTTPException(400, "Lead is marked as Do Not Contact")
-    if not lead.get("sequence_active", True): raise HTTPException(400, "Lead sequence is stopped")
+    # A stopped sequence blocks new cold email, not an answer to someone who wrote back
+    if not lead.get("sequence_active", True) and not lead.get("last_reply_at"):
+        raise HTTPException(400, f"Lead sequence is stopped ({lead.get('sequence_reason_stopped') or 'stopped'})")
 
     # Resolve Variant & Rotation
     final_choice = body.choice
@@ -166,6 +169,23 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
 
     recipient = body.to_email or lead.get("email")
     if not recipient: raise HTTPException(400, "Lead has no email address")
+    if is_suppressed(org_id, recipient):
+        raise HTTPException(400, "This address unsubscribed or was blocked")
+    # F7: only the org's own sender identities (Settings -> Outreach)
+    if not ost.sender_allowed(org_id, str(body.from_email)):
+        raise HTTPException(400, "Add this address as a sender in Settings → Outreach first")
+
+    text_body = body.draft.get("body", "")
+    headers = []
+    if not lead.get("last_reply_at"):
+        # first contact is a cold email: postal address + opt-out, like the sequences
+        settings = ost.get_settings(org_id)
+        if not settings.get("postal_address", "").strip():
+            raise HTTPException(400, "Add your postal address in Settings → Outreach before sending cold email")
+        unsub = ost.unsubscribe_url(org_id, public_id(lead))
+        text_body = f"{text_body.rstrip()}\n{ost.footer(settings, unsub)}"
+        headers = [{"Name": "List-Unsubscribe", "Value": f"<{unsub}>"},
+                   {"Name": "List-Unsubscribe-Post", "Value": "List-Unsubscribe=One-Click"}]
 
     if is_domain_blacklisted(recipient, current_user.org_id):
         raise HTTPException(400, f"Domain blacklisted: {recipient.split('@')[-1]}")
@@ -176,7 +196,8 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
         to_email=recipient, 
         from_email=body.from_email,
         subject=body.draft.get("subject","(no subject)"),
-        text_body=body.draft.get("body","")
+        text_body=text_body,
+        extra_headers=headers,
     )
     
     # persist message with performance metadata
@@ -189,19 +210,25 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
         "provider": "postmark",
         "provider_msg_id": resp.get("MessageID"), 
         "subject": body.draft.get("subject",""),
-        "text": body.draft.get("body",""), 
+        "text": text_body,
         "sent_variant": final_choice, # A | B | C
         "structural_feature": body.draft.get("structural_feature"),
         "created_at": time.time(), 
         "events": []
     }
     emails_col.insert_one(msg)
-    
+    record_event(org_id, "sent", lead_id=public_id(lead), campaign_id=body.campaign_id, variant=final_choice,
+                 dedupe_key=f"sent:{msg['id']}", provider="postmark", reply=bool(lead.get("last_reply_at")))
+    if body.reply_to_message_id:
+        emails_col.update_one({"id": body.reply_to_message_id, "org_id": org_id},
+                              {"$set": {"answered_at": time.time()}})
+
     # 4D. Update Lead with variant info for webhook tracking
-    leads_col.update_one(
-        doc_filter(lead),
-        {"$set": {"status": "Sent", "sent_variant": final_choice}}
-    )
+    # a reply to someone who answered must not move them back to "Sent"
+    new_status = {"sent_variant": final_choice}
+    if lead.get("status") in (None, "New", "Needs Email", "Sent"):
+        new_status["status"] = "Sent"
+    leads_col.update_one(doc_filter(lead), {"$set": new_status})
 
     # 4E. Record Template Send to Performance Collection
     db["template_performance"].update_one(
@@ -269,6 +296,35 @@ def classify_message_reply(body: ClassifyReq, current_user: UserInDB = Depends(g
     
     return res
 
+# ---- AI answer to a reply (Phase 4)
+@router.post("/messages/{message_id}/reply-draft")
+def make_reply_draft(message_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
+    """(Re)write the AI answer to an inbound reply. The draft waits in the Email Hub for approval."""
+    msg = get_emails_collection().find_one({"id": message_id, "org_id": current_user.org_id})
+    if not msg or msg.get("direction") != "inbound":
+        raise HTTPException(404, "Reply not found")
+    draft = draft_reply(message_id, current_user.org_id)
+    if not draft:
+        err = (get_emails_collection().find_one({"id": message_id}) or {}).get("reply_draft_error")
+        raise HTTPException(502 if err else 400, err or "No answer needed for this reply (unsubscribe or unclassified)")
+    return {"reply_draft": draft}
+
+
+@router.get("/replies")
+def list_replies(only_open: bool = True, current_user: UserInDB = Depends(get_current_user_with_org)):
+    """Inbound replies with their category and AI draft, newest first (the reply inbox)."""
+    q = {"org_id": current_user.org_id, "direction": "inbound"}
+    if only_open:
+        q["answered_at"] = {"$exists": False}
+    out = []
+    for m in get_emails_collection().find(q).sort("created_at", -1).limit(200):
+        lead = find_lead(m.get("lead_id") or "", current_user.org_id) or {}
+        out.append(to_jsonable({**{k: v for k, v in m.items() if k != "events"},
+                                "lead_name": lead.get("name"), "lead_company": lead.get("company"),
+                                "lead_email": lead.get("email")}))
+    return out
+
+
 # ---- webhooks (Postmark)
 @router.get("/webhooks/postmark/inbound")
 def postmark_inbound_check():
@@ -278,7 +334,7 @@ def postmark_inbound_check():
     return {"ok": True, "message": "Inbound webhook ready"}
 
 @router.post("/webhooks/postmark/inbound", dependencies=[Depends(verify_postmark_basic_auth)])
-def postmark_inbound(payload: Dict[str, Any] = Body(default={})):
+def postmark_inbound(background: BackgroundTasks, payload: Dict[str, Any] = Body(default={})):
     """
     Handle inbound replies from Postmark.
     Stops sequence and marks lead as Responded.
@@ -337,20 +393,22 @@ def postmark_inbound(payload: Dict[str, Any] = Body(default={})):
             "events": [{"type": "reply_inbound", "t": time.time(),
                         "from": payload.get("From"), "message_id": msg_id}]
         }
-        # Short timeout to prevent blocking
         emails_col.insert_one(msg)
-        
+
         # 4. Update Lead State (STOP SEQUENCE)
         leads_col.update_one(
             doc_filter(lead),
             {
                 "$set": {
-                    "status": "Responded",
+                    "status": "Responded" if lead.get("status") not in ("Meeting booked", "Won", "Lost") else lead["status"],
                     "sequence_active": False,
                     "sequence_reason_stopped": "replied"
                 }
             }
         )
+        on_inbound(lead, msg)
+        # the AI answer is drafted after Postmark gets its 200
+        background.add_task(draft_reply, msg["id"], lead.get("org_id"))
     except Exception as e:
         log.error(f"DB Error in Inbound Webhook: {e}")
         # Always return OK to keep Postmark happy
@@ -389,6 +447,13 @@ def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={
             
             if msg:
                 lid = msg.get("lead_id")
+                kind = {"Delivery": "delivered", "Open": "opened", "Click": "clicked",
+                        "Bounce": "bounced", "SpamComplaint": "spam"}.get(etype)
+                if kind:
+                    # first open/click per message counts; Postmark retries are ignored
+                    record_event(msg.get("org_id"), kind, lead_id=lid, campaign_id=msg.get("campaign_id"),
+                                 step=msg.get("sequence_step"), variant=msg.get("sent_variant"),
+                                 dedupe_key=f"{kind}:{msg_id}")
                 event_entry = {"type": etype, "t": time.time(),
                                "recipient": ev.get("Recipient") or ev.get("Email"),
                                "detail": ev.get("Description") or ev.get("Type")}
@@ -418,8 +483,8 @@ def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={
             updates = {}
             
             if etype == "Open" or etype == "Click":
-                # Only mark Opened if not already Responded
-                if current_status not in ["Responded", "Bounced", "SpamComplaint"]:
+                # Only mark Opened if not already further along
+                if current_status in (None, "New", "Sent"):
                     updates["status"] = "Opened"
             
             elif etype == "Bounce":
@@ -437,6 +502,10 @@ def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={
                 
             if updates:
                 leads_col.update_one(filter_q, {"$set": updates})
+            if etype == "Bounce":
+                stop_sequence(lead.get("org_id"), lead.get("id"), "bounced")
+            elif etype == "SpamComplaint":
+                suppress(lead.get("org_id"), lead.get("email"), "spam_complaint", lead_id=lead.get("id"))
             
             # 3. EXTRA: Process Bounce Feedback Loop
             if etype == "Bounce":

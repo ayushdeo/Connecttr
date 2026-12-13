@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,12 +50,18 @@ public class PostmarkEmailSender implements EmailSender {
         payload.put("To", toEmail);
         payload.put("ReplyTo", "r+" + m.campaignId() + "." + m.leadId() + "@" + config.inboundDomain());
         payload.put("Subject", m.subject());
-        payload.put("TextBody", m.body());
+        payload.put("TextBody", m.fullBody());
         payload.put("MessageStream", config.messageStream());
-        payload.put("Headers", List.of(
+        List<Map<String, String>> headers = new ArrayList<>(List.of(
                 Map.of("Name", "X-Campaign-ID", "Value", m.campaignId()),
                 Map.of("Name", "X-Lead-ID", "Value", m.leadId()),
                 Map.of("Name", "X-Message-UUID", "Value", m.id())));
+        if (m.unsubscribeUrl() != null && !m.unsubscribeUrl().isBlank()) {
+            // RFC 8058 one-click unsubscribe; Gmail and Yahoo require it for bulk senders
+            headers.add(Map.of("Name", "List-Unsubscribe", "Value", "<" + m.unsubscribeUrl() + ">"));
+            headers.add(Map.of("Name", "List-Unsubscribe-Post", "Value", "List-Unsubscribe=One-Click"));
+        }
+        payload.put("Headers", headers);
         payload.put("Metadata", Map.of("message_id", m.id(), "step", String.valueOf(m.step())));
         payload.put("TrackOpens", true);
 

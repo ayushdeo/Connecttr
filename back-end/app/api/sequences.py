@@ -16,9 +16,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.deps import get_current_user_with_org
-from app.core.tenancy import find_campaign, get_lead_or_404, public_id
+from app.core.tenancy import find_campaign, find_lead, get_lead_or_404, public_id
 from app.db import get_audit_collection, get_database
 from app.models.user_model import UserInDB
+from app.services import outreach_settings as ost
+from app.services.suppression import is_suppressed
 
 router = APIRouter(prefix="/sequences", tags=["sequences"])
 
@@ -52,6 +54,14 @@ class EnrollIn(BaseModel):
         return v
 
 
+class GenerateIn(BaseModel):
+    campaign_id: str
+    lead_ids: list[str] = Field(min_length=1, max_length=10)
+    from_email: str
+    steps: int = Field(default=3, ge=1, le=MAX_STEPS)
+    first_email: StepIn | None = Field(default=None, description="keep this as step 1, AI writes the follow-ups")
+
+
 class IdsIn(BaseModel):
     message_ids: list[str] = Field(min_length=1, max_length=500)
 
@@ -77,6 +87,58 @@ def _audit(user: UserInDB, action: str, resource: str, **metadata) -> None:
     })
 
 
+def _check_sender(org_id: str, from_email: str) -> None:
+    # F7: only addresses the org added in Settings -> Outreach can send
+    if not ost.sender_allowed(org_id, from_email):
+        raise HTTPException(400, "Add this address as a sender in Settings → Outreach first")
+
+
+def _refusal(lead: dict, org_id: str, campaign_id: str) -> str | None:
+    """Why this lead can't get a new sequence, or None."""
+    if lead.get("do_not_contact") or is_suppressed(org_id, lead.get("email")):
+        return "Lead is marked as Do Not Contact"
+    if not lead.get("email"):
+        return "Lead has no email address"
+    base = {"org_id": org_id, "campaign_id": campaign_id, "lead_id": public_id(lead)}
+    if messages_col().find_one({**base, "status": {"$in": ["approved", "sending", "sent"]}}):
+        return "This lead already has an approved or sent sequence in this campaign"
+    return None
+
+
+def _create_drafts(user: UserInDB, campaign_id: str, lead: dict, from_email: str, steps: list[dict],
+                   source: str) -> list[dict]:
+    lead_id = public_id(lead)
+    base = {"org_id": user.org_id, "campaign_id": campaign_id, "lead_id": lead_id}
+    col = messages_col()
+    col.delete_many({**base, "status": "draft", "kind": {"$ne": "reply"}})
+    now = datetime.utcnow()
+    docs = []
+    for i, step in enumerate(steps, start=1):
+        docs.append({
+            **base,
+            "id": uuid.uuid4().hex,
+            "kind": "sequence",
+            "step": i,
+            "delay_days": 0 if i == 1 else int(step.get("delay_days") or 0),
+            "from_email": from_email,
+            "to_email": lead["email"],
+            "subject": step["subject"],
+            "body": step["body"],
+            "status": "draft",
+            "send_after": None,
+            "attempts": 0,
+            "source": source,
+            "lead_name": lead.get("name"),
+            "lead_company": lead.get("company"),
+            "created_by": user.id,
+            "created_at": now,
+            "updated_at": now,
+        })
+    col.insert_many([dict(d) for d in docs])
+    _audit(user, "sequence_enroll", f"lead/{lead_id}", campaign_id=campaign_id, steps=len(docs), source=source)
+    return docs
+
+
 @router.post("/enroll", status_code=201)
 def enroll(body: EnrollIn, current_user: UserInDB = Depends(get_current_user_with_org)):
     """Create draft messages (one per step) for a lead. Replaces earlier unsent drafts."""
@@ -84,40 +146,69 @@ def enroll(body: EnrollIn, current_user: UserInDB = Depends(get_current_user_wit
     if not find_campaign(body.campaign_id, org_id):
         raise HTTPException(404, "Campaign not found")
     lead = get_lead_or_404(body.lead_id, org_id)
-    if lead.get("do_not_contact"):
-        raise HTTPException(400, "Lead is marked as Do Not Contact")
-    if not lead.get("email"):
-        raise HTTPException(400, "Lead has no email address")
-    lead_id = public_id(lead)
-
-    col = messages_col()
-    base = {"org_id": org_id, "campaign_id": body.campaign_id, "lead_id": lead_id}
-    if col.find_one({**base, "status": {"$in": ["approved", "sending", "sent"]}}):
-        raise HTTPException(409, "This lead already has an approved or sent sequence in this campaign")
-    col.delete_many({**base, "status": "draft"})
-
-    now = datetime.utcnow()
-    docs = []
-    for i, step in enumerate(body.steps, start=1):
-        docs.append({
-            **base,
-            "id": uuid.uuid4().hex,
-            "step": i,
-            "delay_days": 0 if i == 1 else step.delay_days,
-            "from_email": body.from_email,
-            "to_email": lead["email"],
-            "subject": step.subject,
-            "body": step.body,
-            "status": "draft",
-            "send_after": None,
-            "attempts": 0,
-            "created_by": current_user.id,
-            "created_at": now,
-            "updated_at": now,
-        })
-    col.insert_many([dict(d) for d in docs])
-    _audit(current_user, "sequence_enroll", f"lead/{lead_id}", campaign_id=body.campaign_id, steps=len(docs))
+    why = _refusal(lead, org_id, body.campaign_id)
+    if why:
+        raise HTTPException(409 if "already" in why else 400, why)
+    _check_sender(org_id, body.from_email)
+    docs = _create_drafts(current_user, body.campaign_id, lead, body.from_email,
+                          [s.model_dump() for s in body.steps], source="manual")
     return {"messages": [_public(d) for d in docs]}
+
+
+@router.post("/generate", status_code=201)
+def generate(body: GenerateIn, current_user: UserInDB = Depends(get_current_user_with_org)):
+    """AI-write a sequence for each lead and save it as drafts for approval.
+    Up to 10 leads per call; the UI sends larger selections in batches."""
+    from app.services.sequence_writer import write_sequence  # LLM imports stay off the hot path
+
+    org_id = current_user.org_id
+    camp = find_campaign(body.campaign_id, org_id)
+    if not camp:
+        raise HTTPException(404, "Campaign not found")
+    _check_sender(org_id, body.from_email)
+    settings = ost.get_settings(org_id)
+    brief = dict(camp.get("brief") or {})
+
+    created, skipped = [], []
+    for lid in dict.fromkeys(body.lead_ids):
+        lead = find_lead(lid, org_id)
+        if not lead:
+            skipped.append({"lead_id": lid, "reason": "Lead not found"})
+            continue
+        why = _refusal(lead, org_id, body.campaign_id)
+        if why:
+            skipped.append({"lead_id": lid, "reason": why})
+            continue
+        try:
+            steps = write_sequence(brief, lead, steps=body.steps, signature=settings.get("signature", ""),
+                                   first_email=body.first_email.model_dump() if body.first_email else None)
+        except Exception as e:  # LLM down or bad output: report per lead, keep going
+            skipped.append({"lead_id": lid, "reason": f"AI drafting failed: {str(e)[:150]}"})
+            continue
+        docs = _create_drafts(current_user, body.campaign_id, lead, body.from_email, steps, source="ai")
+        created.append({"lead_id": public_id(lead), "messages": [_public(d) for d in docs]})
+    return {"created": created, "skipped": skipped}
+
+
+@router.get("/candidates")
+def candidates(campaign_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
+    """The campaign's leads, each with whether it can get a sequence and its current sequence status."""
+    org_id = current_user.org_id
+    if not find_campaign(campaign_id, org_id):
+        raise HTTPException(404, "Campaign not found")
+    status_by_lead: dict[str, dict[str, int]] = {}
+    for m in messages_col().find({"org_id": org_id, "campaign_id": campaign_id, "kind": {"$ne": "reply"}},
+                                 {"lead_id": 1, "status": 1}):
+        counts = status_by_lead.setdefault(m["lead_id"], {})
+        counts[m["status"]] = counts.get(m["status"], 0) + 1
+    out = []
+    for lead in get_database()["leads"].find({"org_id": org_id, "campaign_id": campaign_id}).limit(1000):
+        lid = public_id(lead)
+        out.append({"id": lid, "name": lead.get("name"), "company": lead.get("company"), "role": lead.get("role"),
+                    "email": lead.get("email"), "score": lead.get("score", 0), "status": lead.get("status"),
+                    "sequence": status_by_lead.get(lid, {}), "blocked": _refusal(lead, org_id, campaign_id)})
+    out.sort(key=lambda r: (r["blocked"] is not None, -(r["score"] or 0)))
+    return out
 
 
 @router.get("/queue")
@@ -164,11 +255,15 @@ def approve(body: IdsIn, current_user: UserInDB = Depends(get_current_user_with_
     drafts = list(col.find({"id": {"$in": body.message_ids}, "org_id": org_id, "status": "draft"}))
     if not drafts:
         raise HTTPException(404, "No draft messages with those ids")
+    settings = ost.get_settings(org_id)
+    if not settings.get("postal_address", "").strip():
+        # CAN-SPAM: every commercial email carries a postal address and an opt-out
+        raise HTTPException(400, "Add your postal address in Settings → Outreach before approving emails")
 
     approved = 0
     for m in drafts:
         lead = get_database()["leads"].find_one({"org_id": org_id, "id": m["lead_id"]}) or {}
-        if lead.get("do_not_contact") or lead.get("sequence_active") is False:
+        if lead.get("do_not_contact") or lead.get("sequence_active") is False or is_suppressed(org_id, m.get("to_email")):
             col.update_one({"_id": m["_id"]}, {"$set": {"status": "cancelled", "last_error": "lead stopped",
                                                          "updated_at": now}})
             continue
@@ -179,9 +274,12 @@ def approve(body: IdsIn, current_user: UserInDB = Depends(get_current_user_with_
                                  "step": m["step"] - 1, "status": "sent"})
             if prev and prev.get("sent_at"):
                 send_after = prev["sent_at"] + timedelta(days=m.get("delay_days", 0))
+        unsub = ost.unsubscribe_url(org_id, m["lead_id"])
         col.update_one({"_id": m["_id"], "status": "draft"},
                        {"$set": {"status": "approved", "send_after": send_after, "approved_by": current_user.id,
-                                 "approved_at": now, "updated_at": now}})
+                                 "approved_at": now, "updated_at": now,
+                                 # the engine appends the footer and sets List-Unsubscribe headers
+                                 "unsubscribe_url": unsub, "footer": ost.footer(settings, unsub)}})
         approved += 1
     _audit(current_user, "sequence_approve", "outbound_messages", count=approved)
     return {"approved": approved, "skipped": len(drafts) - approved}

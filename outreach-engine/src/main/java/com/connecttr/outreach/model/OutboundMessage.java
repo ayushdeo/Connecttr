@@ -22,7 +22,15 @@ public record OutboundMessage(
         String body,
         String status,
         Instant sendAfter,
-        int attempts) {
+        int attempts,
+        String footer,
+        String unsubscribeUrl) {
+
+    /** Body as sent: the approved text plus the compliance footer (postal address, unsubscribe link). */
+    public String fullBody() {
+        String text = body == null ? "" : body;
+        return footer == null || footer.isBlank() ? text : text.stripTrailing() + "\n" + footer;
+    }
 
     public static OutboundMessage from(Document d) {
         return new OutboundMessage(
@@ -38,7 +46,9 @@ public record OutboundMessage(
                 d.getString("body"),
                 d.getString("status"),
                 instant(d.get("send_after")),
-                intValue(d.get("attempts"), 0));
+                intValue(d.get("attempts"), 0),
+                d.getString("footer"),
+                d.getString("unsubscribe_url"));
     }
 
     private static int intValue(Object v, int fallback) {
