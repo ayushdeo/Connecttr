@@ -9,6 +9,8 @@ import {
   Users,
   Sun,
   Moon,
+  Send,
+  KanbanSquare,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -16,7 +18,9 @@ import { useTheme } from "../../context/ThemeContext";
 const navItems = [
   { page: "dashboard", label: "Dashboard",  icon: <LayoutDashboard size={20} /> },
   { page: "campaigns", label: "Campaigns",  icon: <Briefcase size={20} /> },
+  { page: "outreach",  label: "Outreach",   icon: <Send size={20} /> },
   { page: "emailhub",  label: "Email Hub",  icon: <Inbox size={20} /> },
+  { page: "pipeline",  label: "Pipeline",   icon: <KanbanSquare size={20} /> },
   { page: "analytics", label: "Analytics",  icon: <BarChart2 size={20} /> },
   { page: "settings",  label: "Settings",   icon: <Settings size={20} /> },
 ];

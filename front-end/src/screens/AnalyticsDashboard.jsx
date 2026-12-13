@@ -2,13 +2,13 @@
 import React, { useState, useEffect } from 'react';
 import { API } from '../config';
 import {
-    Users,
     Mail,
-    MousePointer2,
     MessageSquare,
+    CalendarCheck,
     ArrowUpRight,
     Database,
-    Loader2
+    Loader2,
+    Trophy
 } from 'lucide-react';
 import { apiFetch } from "../utils/apiFetch";
 
@@ -16,6 +16,8 @@ export default function AnalyticsDashboard({ onNavigate }) {
     const [campaigns, setCampaigns] = useState([]);
     const [leads, setLeads] = useState([]);
     const [selectedCampaignId, setSelectedCampaignId] = useState("");
+    const [days, setDays] = useState(90);
+    const [summary, setSummary] = useState(null);
     const [loadingDb, setLoadingDb] = useState(true);
 
     useEffect(() => {
@@ -29,7 +31,7 @@ export default function AnalyticsDashboard({ onNavigate }) {
                 if (campRes.ok) setCampaigns(await campRes.json());
                 if (leadRes.ok) setLeads(await leadRes.json());
             } catch (e) {
-                console.error("Failed to load intelligence DB", e);
+                console.error("Failed to load leads", e);
             } finally {
                 setLoadingDb(false);
             }
@@ -37,112 +39,129 @@ export default function AnalyticsDashboard({ onNavigate }) {
         fetchDb();
     }, []);
 
-    const filteredLeads = selectedCampaignId 
+    // Every number comes from `events` rows on the server (Phase 5)
+    useEffect(() => {
+        const q = new URLSearchParams({ days: String(days) });
+        if (selectedCampaignId) q.set("campaign_id", selectedCampaignId);
+        setSummary(null);
+        apiFetch(`${API}/analytics/summary?${q}`, { credentials: 'include' })
+            .then(r => r.ok ? r.json() : null).then(setSummary).catch(() => setSummary(null));
+    }, [days, selectedCampaignId]);
+
+    const filteredLeads = selectedCampaignId
         ? leads.filter(l => l.campaign_id === selectedCampaignId)
         : leads;
 
     const handleDraftClick = (leadId) => {
         localStorage.setItem('active_lead_draft_id', leadId);
-        if (onNavigate) {
-            onNavigate("emailhub");
-        }
+        if (onNavigate) onNavigate("emailhub");
     };
 
-    // Every number below is computed from this org's leads (F8: no mock data)
-    const stats = computeStats(filteredLeads);
-    const campaignRows = campaigns
-        .map(c => ({ id: c.id, name: c.name, ...computeStats(leads.filter(l => l.campaign_id === c.id)) }))
-        .filter(r => r.found > 0)
-        .sort((a, b) => b.contacted - a.contacted || b.found - a.found)
-        .slice(0, 5);
-    const trend = leadsPerDay(filteredLeads, 28);
-    const trendMax = Math.max(1, ...trend.map(d => d.count));
+    const t = summary?.totals || {};
+    const r = summary?.rates || {};
+    const loading = !summary;
+    const noSends = summary && t.contacted === 0;
 
     return (
         <div className="flex flex-col p-8 gap-8 min-h-screen text-mist font-sans max-w-7xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500">
 
-            {/* Header */}
-            <div>
-                <h1 className="text-3xl font-bold text-mist mb-2">Analytics</h1>
-                <p className="text-soft-violet text-lg">
-                    {selectedCampaignId ? "Numbers for the selected campaign." : "Numbers across all your campaigns."}
-                </p>
+            {/* Header + filters in one row */}
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div>
+                    <h1 className="text-3xl font-bold text-mist mb-2">Analytics</h1>
+                    <p className="text-soft-violet">Counted per lead from sends, opens, replies and meetings. Last {days} days.</p>
+                </div>
+                <div className="flex gap-2">
+                    <select aria-label="Campaign" value={selectedCampaignId} onChange={(e) => setSelectedCampaignId(e.target.value)}
+                        className="bg-midnight-plum text-mist border border-overlay/10 rounded-lg px-4 py-2 text-sm font-semibold outline-none">
+                        <option value="">All campaigns</option>
+                        {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <div className="flex p-1 bg-midnight-plum/50 rounded-lg border border-overlay/10">
+                        {[30, 90, 365].map(d => (
+                            <button key={d} onClick={() => setDays(d)}
+                                className={`px-3 py-1 text-xs rounded-md font-semibold ${days === d ? "bg-royal-amethyst text-white" : "text-soft-violet hover:text-mist"}`}>
+                                {d === 365 ? "1y" : `${d}d`}
+                            </button>
+                        ))}
+                    </div>
+                </div>
             </div>
 
             {/* KPI Summary Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                <StatCard label="Leads Found" value={loadingDb ? "…" : stats.found}
-                    icon={<Users size={18} className="text-royal-amethyst" />} />
-                <StatCard label="Leads Contacted" value={loadingDb ? "…" : stats.contacted}
-                    icon={<Mail size={18} className="text-lilac-mist" />} />
-                <StatCard label="Open Rate" value={loadingDb ? "…" : pct(stats.opened, stats.contacted)}
-                    hint={stats.contacted ? `${stats.opened} of ${stats.contacted} contacted` : "Not enough data yet"}
-                    icon={<MousePointer2 size={18} className="text-soft-violet" />} />
-                <StatCard label="Reply Rate" value={loadingDb ? "…" : pct(stats.replied, stats.contacted)}
-                    hint={stats.contacted ? `${stats.replied} of ${stats.contacted} contacted` : "Not enough data yet"}
-                    icon={<MessageSquare size={18} className="text-emerald-400" />} />
+                <StatCard label="Leads contacted" value={loading ? "…" : t.contacted}
+                    hint={loading ? "" : `${t.found} leads found`} icon={<Mail size={18} className="text-lilac-mist" />} />
+                <StatCard label="Reply rate" value={loading ? "…" : pctOf(r.reply_rate)}
+                    hint={loading ? "" : t.contacted ? `${t.replied} of ${t.contacted} contacted` : "No emails sent yet"}
+                    icon={<MessageSquare size={18} className="text-soft-violet" />} />
+                <StatCard label="Meetings booked" value={loading ? "…" : t.meetings}
+                    hint={loading ? "" : `${summary.upcoming_meetings} upcoming · ${pctOf(r.reply_to_meeting)} of replies`}
+                    icon={<CalendarCheck size={18} className="text-royal-amethyst" />} />
+                <StatCard label="Won" value={loading ? "…" : t.won}
+                    hint={loading ? "" : `${t.lost} lost · ${t.bounced} bounced · ${t.unsubscribed} unsubscribed`}
+                    icon={<Trophy size={18} className="text-lilac-mist" />} />
             </div>
 
-            {/* Trends Section */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 flex flex-col h-80">
-                    <div className="flex justify-between items-center mb-6">
-                        <h3 className="text-lg font-semibold text-mist">Leads Added</h3>
-                        <span className="text-xs text-soft-violet bg-overlay/5 px-2 py-1 rounded-md">Last 28 days</span>
-                    </div>
-                    {trend.every(d => d.count === 0) ? (
-                        <EmptyState text="No leads added in the last 28 days." />
-                    ) : (
-                        <>
-                            <div className="flex-1 flex items-end justify-between gap-1 px-2 pb-2">
-                                {trend.map((d) => (
-                                    <div key={d.label}
-                                        className="w-full bg-royal-amethyst/30 hover:bg-royal-amethyst/60 transition-colors rounded-t-sm relative group"
-                                        style={{ height: `${Math.max(2, (d.count / trendMax) * 100)}%` }}>
-                                        <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-ink text-mist text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-overlay/10 pointer-events-none">
-                                            {d.label}: {d.count}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                            <div className="border-t border-overlay/5 mt-2 pt-2 flex justify-between text-xs text-soft-violet">
-                                <span>{trend[0].label}</span>
-                                <span>{trend[trend.length - 1].label}</span>
-                            </div>
-                        </>
-                    )}
-                </div>
-
-                <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 flex flex-col h-80">
-                    <h3 className="text-lg font-semibold text-mist mb-6">Outreach Funnel</h3>
-                    {stats.found === 0 ? (
-                        <EmptyState text="Run a campaign to see your funnel." />
-                    ) : (
-                        <div className="space-y-5 flex flex-col justify-center flex-1">
-                            <FunnelBar label="Found" count={stats.found} total={stats.found} color="bg-lilac-mist" />
-                            <FunnelBar label="Contacted" count={stats.contacted} total={stats.found} color="bg-soft-violet" />
-                            <FunnelBar label="Opened" count={stats.opened} total={stats.found} color="bg-royal-amethyst/70" />
-                            <FunnelBar label="Replied" count={stats.replied} total={stats.found} color="bg-royal-amethyst" />
-                            <FunnelBar label="Bounced" count={stats.bounced} total={stats.found} color="bg-rose-400/70" />
+                <Panel title="Funnel" sub="Leads reaching each stage">
+                    {loading ? <Spinner /> : t.found === 0 ? <EmptyState text="Run a campaign to see your funnel." /> : (
+                        <div className="space-y-4">
+                            {summary.funnel.map(f => (
+                                <HBar key={f.stage} label={STAGE_LABEL[f.stage]} value={f.count} max={summary.funnel[0].count || 1}
+                                    note={f.stage === "found" ? "" : pctOf(f.count && summary.funnel[0].count ? (100 * f.count / summary.funnel[0].count) : null) + " of found"} />
+                            ))}
                         </div>
                     )}
-                </div>
+                </Panel>
+
+                <Panel title="Emails sent per day" sub="Last 28 days">
+                    {loading ? <Spinner /> : <DailyBars daily={summary.daily} />}
+                </Panel>
             </div>
 
+            {noSends ? (
+                <Panel title="Reply rates"><EmptyState text="Reply rates by step, variant, role and send hour appear once emails go out." /></Panel>
+            ) : !loading && (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <Panel title="Reply rate by step"><RateTable rows={summary.by_step} keyLabel={k => `Step ${k}`} /></Panel>
+                    <Panel title="Reply rate by draft variant"><RateTable rows={summary.by_variant} keyLabel={k => `Variant ${k}`} empty="Only Email Hub sends carry a variant." /></Panel>
+                    <Panel title="Reply rate by role"><RateTable rows={summary.by_persona} keyLabel={k => k} /></Panel>
+                </div>
+            )}
+
+            {!loading && !noSends && (
+                <Panel title="Best send hours (UTC)" sub="Bar height is emails sent at that hour; hover for the reply rate.">
+                    <HourBars hours={summary.by_hour} />
+                </Panel>
+            )}
+
             {/* Campaign breakdown */}
-            <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5">
-                <h3 className="text-lg font-semibold text-mist mb-4">Campaigns</h3>
-                {campaignRows.length === 0 ? (
-                    <EmptyState text="No campaign has leads yet." />
-                ) : (
-                    <div className="space-y-4">
-                        {campaignRows.map(r => (
-                            <CampaignRow key={r.id} name={r.name} found={r.found} sent={r.contacted}
-                                openRate={pct(r.opened, r.contacted)} replyRate={pct(r.replied, r.contacted)} />
-                        ))}
+            <Panel title="Campaigns">
+                {loading ? <Spinner /> : summary.campaigns.length === 0 ? <EmptyState text="No campaign has leads yet." /> : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead>
+                                <tr className="text-xs uppercase tracking-wider text-soft-violet text-right">
+                                    <th className="text-left py-2 font-semibold">Campaign</th>
+                                    <th className="py-2 font-semibold">Found</th><th className="py-2 font-semibold">Contacted</th>
+                                    <th className="py-2 font-semibold">Replied</th><th className="py-2 font-semibold">Reply rate</th>
+                                    <th className="py-2 font-semibold">Meetings</th><th className="py-2 font-semibold">Won</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-overlay/5">
+                                {summary.campaigns.map(c => (
+                                    <tr key={c.id} className="text-right text-mist">
+                                        <td className="text-left py-2.5 font-medium">{c.name}</td>
+                                        <td>{c.found}</td><td>{c.contacted}</td><td>{c.replied}</td>
+                                        <td>{pctOf(c.reply_rate)}</td><td>{c.meetings}</td><td>{c.won}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
                 )}
-            </div>
+            </Panel>
 
             {/* Campaign Intelligence Repository */}
             <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 mt-4">
@@ -154,17 +173,7 @@ export default function AnalyticsDashboard({ onNavigate }) {
                         </h3>
                         <p className="text-sm text-soft-violet mt-1">Review explicit AI matchmaking reasons and initiate organic outreach.</p>
                     </div>
-                    
-                    <select
-                        className="bg-midnight-plum text-mist border border-overlay/10 rounded-lg px-4 py-2 focus:outline-none focus:border-royal-amethyst/60 font-semibold text-sm appearance-none outline-none shadow-inner"
-                        value={selectedCampaignId}
-                        onChange={(e) => setSelectedCampaignId(e.target.value)}
-                    >
-                        <option value="">All Campaigns</option>
-                        {campaigns.map(c => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
-                        ))}
-                    </select>
+
                 </div>
 
                 <div className="overflow-x-auto custom-scrollbar rounded-xl border border-overlay/5 bg-midnight-plum/20">
@@ -246,88 +255,117 @@ export default function AnalyticsDashboard({ onNavigate }) {
 
 // --- Helpers ---
 
-const CONTACTED = new Set(["Sent", "Opened", "Clicked", "Responded", "Bounced", "SpamComplaint"]);
-const OPENED = new Set(["Opened", "Clicked", "Responded"]);
+const STAGE_LABEL = { found: "Found", contacted: "Contacted", opened: "Opened", replied: "Replied", meetings: "Meeting", won: "Won" };
 
-function computeStats(list) {
-    const by = (set) => list.filter(l => set.has(l.status)).length;
-    return {
-        found: list.length,
-        contacted: by(CONTACTED),
-        opened: by(OPENED),
-        replied: list.filter(l => l.status === "Responded").length,
-        bounced: list.filter(l => l.status === "Bounced").length,
-    };
-}
-
-function pct(n, d) {
-    return d ? `${((n / d) * 100).toFixed(1)}%` : "—";
-}
-
-function leadsPerDay(list, days) {
-    const dayMs = 86400000;
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const start = today.getTime() - (days - 1) * dayMs;
-    const buckets = Array.from({ length: days }, (_, i) => ({
-        label: new Date(start + i * dayMs).toLocaleDateString(undefined, { month: "short", day: "2-digit" }),
-        count: 0,
-    }));
-    list.forEach(l => {
-        // created_at is Unix seconds (float) on new rows; older rows may lack it
-        const t = typeof l.created_at === "number" ? l.created_at * 1000 : Date.parse(l.created_at || "");
-        if (!Number.isFinite(t) || t < start) return;
-        const idx = Math.floor((t - start) / dayMs);
-        if (idx >= 0 && idx < days) buckets[idx].count += 1;
-    });
-    return buckets;
+function pctOf(v) {
+    return v === null || v === undefined ? "—" : `${Number(v).toFixed(1)}%`;
 }
 
 // --- Subcomponents ---
+
+const Spinner = () => <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-royal-amethyst" /></div>;
 
 const EmptyState = ({ text }) => (
     <div className="flex-1 flex items-center justify-center text-sm text-soft-violet/70 italic py-8">{text}</div>
 );
 
-const FunnelBar = ({ label, count, total, color }) => (
-    <div className="flex items-center gap-4">
-        <span className="text-sm w-20 text-soft-violet">{label}</span>
-        <div className="flex-1 h-2 bg-midnight-plum rounded-full overflow-hidden">
-            <div className={`h-full ${color} rounded-full`} style={{ width: `${total ? (count / total) * 100 : 0}%` }}></div>
+const Panel = ({ title, sub, children }) => (
+    <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 flex flex-col">
+        <div className="mb-5">
+            <h3 className="text-lg font-semibold text-mist">{title}</h3>
+            {sub && <p className="text-xs text-soft-violet mt-0.5">{sub}</p>}
         </div>
-        <span className="text-xs text-mist w-10 text-right">{count}</span>
+        {children}
     </div>
 );
+
+const HBar = ({ label, value, max, note }) => (
+    <div className="flex items-center gap-4" title={`${label}: ${value}`}>
+        <span className="text-sm w-24 text-soft-violet">{label}</span>
+        <div className="flex-1 h-2.5 bg-midnight-plum rounded-full overflow-hidden">
+            <div className="h-full bg-royal-amethyst rounded-full" style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
+        </div>
+        <span className="text-sm text-mist w-10 text-right tabular-nums">{value}</span>
+        <span className="text-[11px] text-soft-violet w-24 text-right">{note}</span>
+    </div>
+);
+
+// One series per chart, one hue; values on hover and in the tooltip text.
+const DailyBars = ({ daily }) => {
+    const max = Math.max(1, ...daily.map(d => d.sent));
+    if (daily.every(d => d.sent === 0 && d.replied === 0)) return <EmptyState text="No emails sent in the last 28 days." />;
+    return (
+        <>
+            <div className="flex items-end gap-[2px] h-48">
+                {daily.map(d => (
+                    <div key={d.day} className="flex-1 h-full flex items-end group relative">
+                        <div className="w-full bg-royal-amethyst/70 group-hover:bg-royal-amethyst rounded-t-[4px]"
+                            style={{ height: `${d.sent ? Math.max(2, (d.sent / max) * 100) : 0}%` }} />
+                        <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-ink text-mist text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 whitespace-nowrap border border-overlay/10 pointer-events-none z-10">
+                            {fmtDay(d.day)}: {d.sent} sent · {d.replied} replies
+                        </div>
+                    </div>
+                ))}
+            </div>
+            <div className="border-t border-overlay/10 mt-1 pt-2 flex justify-between text-xs text-soft-violet">
+                <span>{fmtDay(daily[0].day)}</span><span>{fmtDay(daily[daily.length - 1].day)}</span>
+            </div>
+        </>
+    );
+};
+
+const HourBars = ({ hours }) => {
+    const max = Math.max(1, ...hours.map(h => h.sent));
+    return (
+        <>
+            <div className="flex items-end gap-[2px] h-32">
+                {hours.map(h => (
+                    <div key={h.key} className="flex-1 h-full flex items-end group relative">
+                        <div className="w-full bg-royal-amethyst/70 group-hover:bg-royal-amethyst rounded-t-[4px]"
+                            style={{ height: `${h.sent ? Math.max(3, (h.sent / max) * 100) : 0}%` }} />
+                        <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-ink text-mist text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 whitespace-nowrap border border-overlay/10 pointer-events-none z-10">
+                            {String(h.key).padStart(2, "0")}:00 · {h.sent} sent · reply rate {pctOf(h.reply_rate)}
+                        </div>
+                    </div>
+                ))}
+            </div>
+            <div className="border-t border-overlay/10 mt-1 pt-2 flex justify-between text-xs text-soft-violet">
+                <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+            </div>
+        </>
+    );
+};
+
+const RateTable = ({ rows, keyLabel, empty = "No data yet." }) => (
+    rows.length === 0 ? <EmptyState text={empty} /> : (
+        <table className="w-full text-sm">
+            <thead>
+                <tr className="text-xs text-soft-violet text-right"><th className="text-left font-semibold pb-2"></th><th className="font-semibold pb-2">Sent</th><th className="font-semibold pb-2">Replied</th><th className="font-semibold pb-2">Rate</th></tr>
+            </thead>
+            <tbody className="divide-y divide-overlay/5">
+                {rows.map(r => (
+                    <tr key={String(r.key)} className="text-right text-mist tabular-nums">
+                        <td className="text-left py-2">{keyLabel(r.key)}</td><td>{r.sent}</td><td>{r.replied}</td><td>{pctOf(r.reply_rate)}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    )
+);
+
+function fmtDay(iso) {
+    return new Date(iso + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 const StatCard = ({ label, value, hint, icon }) => (
     <div className="theme-surface bg-slate rounded-2xl p-6 shadow-xl border border-overlay/5 hover:border-royal-amethyst/30 transition-all duration-300">
         <div className="flex justify-between items-start mb-4">
-            <div className="p-2 bg-overlay/5 rounded-lg border border-overlay/5">
-                {icon}
-            </div>
+            <div className="p-2 bg-overlay/5 rounded-lg border border-overlay/5">{icon}</div>
         </div>
         <div>
-            <p className="text-2xl font-bold text-mist mb-1">{value}</p>
+            <p className="text-2xl font-bold text-mist mb-1 tabular-nums">{value}</p>
             <p className="text-xs font-semibold text-soft-violet uppercase tracking-wider">{label}</p>
             {hint && <p className="text-[11px] text-soft-violet/70 mt-1">{hint}</p>}
-        </div>
-    </div>
-);
-
-const CampaignRow = ({ name, found, sent, openRate, replyRate }) => (
-    <div className="flex items-center justify-between p-4 bg-overlay/5 rounded-xl border border-overlay/5 transition-colors hover:bg-overlay/10 hover:border-overlay/10 group cursor-default">
-        <div>
-            <p className="font-semibold text-mist group-hover:text-lilac-mist transition-colors">{name}</p>
-            <p className="text-xs text-soft-violet">{found} leads · {sent} contacted</p>
-        </div>
-        <div className="flex items-center gap-6 text-right">
-            <div>
-                <p className="text-sm font-bold text-mist">{openRate}</p>
-                <p className="text-[10px] text-soft-violet uppercase">Open</p>
-            </div>
-            <div>
-                <p className="text-sm font-bold text-royal-amethyst">{replyRate}</p>
-                <p className="text-[10px] text-soft-violet uppercase">Reply</p>
-            </div>
         </div>
     </div>
 );

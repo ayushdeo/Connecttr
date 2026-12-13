@@ -57,27 +57,27 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 ## Phase 3: Outreach done right
 
 - [ ] Decide the sending channel (see decisions below). Recommended: connect the user's own Google Workspace / Microsoft 365 mailbox via OAuth and send from it, with per-mailbox daily caps; or a provider that allows cold outreach. Keep Postmark only for system mail (invites).
-- [ ] Every outbound email: unsubscribe link + footer with postal address; unsubscribe and "unsubscribe" replies set `do_not_contact` org-wide.
-- [ ] Campaign-linked sends (fix F6), sender identities stored per org (fix F7), reply threading with `In-Reply-To`/`References`.
+- [x] Every outbound email: footer with company name, postal address and a signed unsubscribe link (`/u/{token}`, HMAC, no DB row), plus RFC 8058 one-click `List-Unsubscribe` headers. Approving or cold-sending is refused until the org has a postal address. Unsubscribe links, "unsubscribe" replies and spam complaints call `suppress()`: every lead with that address in the org becomes do-not-contact, unsent messages are cancelled, and the address goes on a suppression list that enrollment checks (`services/suppression.py`). Answers to someone who replied carry no footer.
+- [~] Campaign-linked sends (F6) and sender identities per org (F7, Settings → Outreach; sends from any other address are refused) done. Reply threading with `In-Reply-To`/`References` still open: follow-ups reuse the subject ("Re: …"), which threads in most clients but not all.
 - [x] **Sequences**: step 1 + up to 2 follow-ups at set intervals, auto-stopped by reply/bounce/unsubscribe; a scheduler sends due steps. The scheduler is the Java outreach engine ([outreach-engine/](../outreach-engine/README.md)): atomic claims, per-mailbox daily caps, retries, stop rules, dry-run sender by default.
-- [~] Human approval queue: API done (`/sequences/enroll`, `/queue`, `/approve`, edit, `/cancel`); still needs the UI and AI drafts for the follow-up steps.
+- [x] Human approval queue: the **Outreach** screen. "Add leads" lists the campaign's leads with why any can't be contacted, and AI writes 1–3 step sequences (`POST /sequences/generate`, follow-ups as "Re:" with a new angle each time); the queue groups drafts by lead, with inline edit, approve and cancel. Leads who replied, booked, bounced or were won/lost can't get a cold sequence.
 
 **Done when:** a campaign can send a 3-step sequence to approved leads from a real mailbox, replies show up in the thread, and stop rules work.
 
 ## Phase 4: Reply → meeting (the missing finish line)
 
-- [ ] On each inbound reply, Claude classifies it (existing categories + `question`) and **drafts the next reply** for approval.
-- [ ] Positive / `meeting` replies: the draft includes a booking link (Cal.com or Calendly per user) or proposed slots from the user's Google/Microsoft calendar free/busy; when booked (booking webhook or calendar event), create a `meetings` record and move the lead to `Meeting booked`.
-- [ ] `later` → snooze and follow up on the date; `referral` → create the referred contact as a new lead; `objection` → suggested handling; `unsubscribe` → do-not-contact.
-- [ ] Pipeline board: New → Contacted → Replied → Meeting booked → Won/Lost.
+- [x] On each inbound reply the model classifies it (8 categories incl. `question`); the webhook stops the lead's follow-ups at once and drafts the answer in the background (`services/reply_handling.py`). The Email Hub has a "Needs reply" filter and opens the thread with the draft in the composer; nothing sends until the user clicks Send.
+- [~] `meeting` / `positive` / `question` drafts include the org's booking link (Settings → Outreach). Cal.com bookings arrive by signed webhook (`/meetings/webhooks/calcom/{id}`, `X-Cal-Signature-256`), create a `meetings` row and move the lead to "Meeting booked"; cancellations are recorded. Meetings set up another way are recorded by hand. Not done: Calendly, and proposing slots from Google/Microsoft free/busy.
+- [x] `later` → `follow_up_at` on the lead (shown on the board); `referral` → the referred person becomes a new lead in the same campaign; `objection` → a handling draft; `unsubscribe` → do-not-contact org-wide.
+- [x] Pipeline board (**Pipeline** screen): New → Contacted → Replied → Meeting booked → Won/Lost, drag and drop or a stage menu, upcoming meetings on top.
 
 **Done when:** a test prospect can reply "sure, let's talk", get a booking link in the approved reply, book, and the meeting appears in Connecttr.
 
 ## Phase 5: Real analytics and learning
 
-- [ ] Event pipeline: every send/open/click/reply/bounce/meeting writes one `events` row (org, campaign, lead, variant, step, timestamp); dashboards read from it.
-- [ ] Analytics: funnel per campaign (found → contacted → replied → meetings), reply rate by variant/step/persona, best send hours.
-- [ ] Learning, only once data supports it: Thompson sampling over drafts per campaign, run by the scheduler; signal reinforcement from leads that reached meetings. Delete the logic in `predict.py` and `learning_service.py` that has no data behind it.
+- [x] Event pipeline: `events` rows for sent (Python and the Java engine), delivered, opened, clicked, replied, bounced, spam, unsubscribed, meeting booked/cancelled, won, lost, with org, campaign, lead, step, variant and time. Webhook retries are deduplicated by key.
+- [x] Analytics (`GET /analytics/summary`, rewritten **Analytics** screen): funnel found → contacted → opened → replied → meeting → won, per-campaign table, reply rate by step, draft variant and role, sends and reply rate by hour, sends per day. Counts are per lead; a reply is credited to the last email before it.
+- [~] Learning: "Auto" picks the A/B/C draft variant by Thompson sampling over reply rates from `events` (uniform until replies arrive). Not done: reinforcing discovery signals from leads that reached meetings, and deleting the unused logic in `predict.py` / `learning_service.py`.
 
 **Done when:** every number on the analytics page comes from the database, and the variant chooser changes behaviour based on outcomes.
 

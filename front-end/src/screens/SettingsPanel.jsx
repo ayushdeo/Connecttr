@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import OutreachSettings from './OutreachSettings';
 
 export default function SettingsPanel({ onNavigate }) {
     const { user, logout } = useAuth();
@@ -61,6 +62,11 @@ export default function SettingsPanel({ onNavigate }) {
                         onClick={logout}
                         danger
                     />
+                </SettingsSection>
+
+                {/* Outreach: senders, postal address, booking link, do-not-contact */}
+                <SettingsSection title="Outreach">
+                    <OutreachSettings />
                 </SettingsSection>
 
                 {/* Preferences */}

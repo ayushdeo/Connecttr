@@ -155,3 +155,10 @@ def test_candidates_say_who_can_be_enrolled(client, db, seq):
     assert rows["leadA"]["blocked"] is None and rows["leadA"]["sequence"] == {"draft": 3}
     assert rows["noEmail"]["blocked"] == "Lead has no email address"
     assert client.get("/sequences/candidates?campaign_id=cA", headers=seq["auth_b"]).status_code == 404
+
+
+def test_lead_in_a_conversation_gets_no_cold_sequence(client, db, seq):
+    for status in ("Responded", "Meeting booked", "Won"):
+        db.leads.update_one({"id": "leadA"}, {"$set": {"status": status}})
+        r = _enroll(client, seq["auth_a"])
+        assert r.status_code == 400 and status in r.json()["detail"]

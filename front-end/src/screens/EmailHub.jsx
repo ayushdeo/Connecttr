@@ -13,16 +13,15 @@ import {
   MoreHorizontal,
   MailOpen,
   MousePointer2,
-  AlertCircle
+  AlertCircle,
+  RefreshCw
 } from "lucide-react";
 import { apiFetch } from "../utils/apiFetch";
 
-// Verified Senders
-const VERIFIED_SENDERS = [
-  { label: "Ayush Deo", email: "ayush@connecttr.com" },
-  { label: "Connecttr Team", email: "info@connecttr.com" },
-  { label: "Serafim P.", email: "serafim@connecttr.com" }
-];
+const CATEGORY_LABEL = {
+  meeting: "wants to meet", positive: "is interested", question: "asked a question", objection: "raised an objection",
+  later: "said later", referral: "pointed to someone else", not_interested: "is not interested", unsubscribe: "unsubscribed",
+};
 
 // Helper: Parse Message Content
 const parseMessageContent = (text) => {
@@ -151,8 +150,13 @@ const MessageCard = ({ message, isLatest, senderName }) => {
 };
 
 
-const EmailHub = () => {
+const EmailHub = ({ onNavigate }) => {
   // --- STATE ---
+  // Sender identities come from Settings -> Outreach (F7)
+  const [senders, setSenders] = useState([]);
+  const [openReplies, setOpenReplies] = useState([]);
+  const [pendingReply, setPendingReply] = useState(null); // inbound message this composer answers
+  const [rewriting, setRewriting] = useState(false);
   const [leads, setLeads] = useState([]);
   const [loadingLeads, setLoadingLeads] = useState(true);
   const [filter, setFilter] = useState("Has Email");
@@ -165,7 +169,7 @@ const EmailHub = () => {
 
   // Composer State
   const [composer, setComposer] = useState({
-    from_email: VERIFIED_SENDERS[0].email,
+    from_email: "",
     to_email: "",
     subject: "",
     body: ""
@@ -181,7 +185,23 @@ const EmailHub = () => {
 
   useEffect(() => {
     loadLeads();
+    loadReplies();
+    apiFetch(`${API}/outreach/settings`, { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        const list = d?.senders || [];
+        setSenders(list);
+        if (list[0]) setComposer(prev => ({ ...prev, from_email: prev.from_email || list[0].email }));
+      })
+      .catch(() => {});
   }, []);
+
+  const loadReplies = async () => {
+    try {
+      const r = await apiFetch(`${API}/emailhub/replies`, { credentials: 'include' });
+      if (r.ok) setOpenReplies(await r.json());
+    } catch (e) { /* the inbox still works without it */ }
+  };
 
   useEffect(() => {
     if (threadEndRef.current) {
@@ -229,13 +249,20 @@ const EmailHub = () => {
 
         // Pre-fill composer for REPLY
         const lastMsg = data.messages?.[data.messages.length - 1];
-        const replySubject = lastMsg ? (lastMsg.subject.startsWith("Re:") ? lastMsg.subject : `Re: ${lastMsg.subject}`) : "Connecttr Outreach";
+        const lastSubject = lastMsg?.subject || "";
+        const replySubject = lastMsg ? (lastSubject.startsWith("Re:") ? lastSubject : `Re: ${lastSubject}`) : "";
+
+        // An unanswered reply with an AI draft: offer the draft for approval (Phase 4)
+        const unanswered = [...(data.messages || [])].reverse()
+          .find(m => m.direction === "inbound" && !m.answered_at);
+        setPendingReply(unanswered || null);
+        const draft = unanswered?.reply_draft;
 
         setComposer(prev => ({
           ...prev,
           to_email: selectedLead.email,
-          subject: replySubject,
-          body: ""
+          subject: draft?.subject || replySubject,
+          body: draft?.body || ""
         }));
         setAiDrafts(null);
       } catch (e) {
@@ -259,6 +286,24 @@ const EmailHub = () => {
   }, [selectedDraft, aiDrafts]);
 
   // --- ACTIONS ---
+
+  const rewriteReply = async () => {
+    if (!pendingReply) return;
+    setRewriting(true);
+    try {
+      const r = await apiFetch(`${API}/emailhub/messages/${pendingReply.id}/reply-draft`, {
+        method: "POST", credentials: 'include'
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || "Could not write a reply");
+      setPendingReply(prev => ({ ...prev, reply_draft: d.reply_draft }));
+      setComposer(prev => ({ ...prev, subject: d.reply_draft.subject, body: d.reply_draft.body }));
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setRewriting(false);
+    }
+  };
 
   const handleGenerateAI = async () => {
     if (!selectedLead) return alert("Select a lead to generate AI drafts contextually.");
@@ -307,7 +352,9 @@ const EmailHub = () => {
     try {
       const payload = {
         lead_id: selectedLead?.id || "",
-        campaign_id: "default",
+        // F6: a campaign lead's email belongs to its campaign (threading, analytics)
+        campaign_id: selectedLead?.campaign_id || "default",
+        reply_to_message_id: pendingReply?.id || null,
         from_email: composer.from_email,
         to_email: composer.to_email,
         choice: "manual",
@@ -324,8 +371,12 @@ const EmailHub = () => {
         body: JSON.stringify(payload)
       });
 
-      if (!r.ok) throw new Error("Send failed");
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.detail || "Send failed");
+      }
       await r.json();
+      if (pendingReply) { setPendingReply(null); loadReplies(); }
 
       if (!selectedLead) {
         loadLeads();
@@ -349,8 +400,9 @@ const EmailHub = () => {
   const startNewEmail = () => {
     setSelectedLead(null);
     setThread([]);
+    setPendingReply(null);
     setComposer({
-      from_email: VERIFIED_SENDERS[0].email,
+      from_email: senders[0]?.email || "",
       to_email: "",
       subject: "",
       body: ""
@@ -362,7 +414,7 @@ const EmailHub = () => {
     if (search && !l.name?.toLowerCase().includes(search.toLowerCase()) && !l.email?.toLowerCase().includes(search.toLowerCase())) return false;
     if (filter === "Has Email") return !!l.email && l.status !== "Needs Email";
     if (filter === "No Email") return !l.email || l.status === "Needs Email";
-    if (filter === "Replied") return l.status === "Responded";
+    if (filter === "Needs reply") return openReplies.some(m => m.lead_id === l.id);
     return true; // "All"
   });
 
@@ -392,13 +444,13 @@ const EmailHub = () => {
           </div>
 
           <div className="flex gap-1 p-1 bg-midnight-plum/30 rounded-lg border border-overlay/5">
-            {["Has Email", "All", "Replied", "No Email"].map(f => (
+            {["Has Email", "Needs reply", "All", "No Email"].map(f => (
               <button
                 key={f}
                 onClick={() => setFilter(f)}
                 className={`flex-1 text-[10px] py-1.5 rounded-md transition-all font-medium ${filter === f ? "bg-royal-amethyst text-white shadow" : "text-soft-violet hover:text-mist hover:bg-overlay/5"}`}
               >
-                {f}
+                {f}{f === "Needs reply" && openReplies.length > 0 ? ` (${new Set(openReplies.map(m => m.lead_id)).size})` : ""}
               </button>
             ))}
           </div>
@@ -526,8 +578,9 @@ const EmailHub = () => {
                   value={composer.from_email}
                   onChange={e => setComposer({ ...composer, from_email: e.target.value })}
                 >
-                  {VERIFIED_SENDERS.map(s => (
-                    <option key={s.email} value={s.email}>{s.label} &lt;{s.email}&gt;</option>
+                  {senders.length === 0 && <option value="">Add a sender in Settings → Outreach</option>}
+                  {senders.map(s => (
+                    <option key={s.email} value={s.email}>{s.name ? `${s.name} <${s.email}>` : s.email}</option>
                   ))}
                 </select>
                 <div className="absolute right-3 top-3 text-soft-violet pointer-events-none">
@@ -564,8 +617,31 @@ const EmailHub = () => {
               />
             </div>
 
+            {/* AI ANSWER TO A REPLY (Phase 4) */}
+            {pendingReply && (
+              <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-mist">
+                    {selectedLead?.name?.split(" ")[0] || "They"} {CATEGORY_LABEL[pendingReply.classification?.category] || "replied"}.
+                    {pendingReply.reply_draft ? " AI drafted the answer below; check it, then send." : " No draft yet."}
+                  </span>
+                  <button type="button" onClick={rewriteReply} disabled={rewriting}
+                    className="flex items-center gap-1 text-royal-amethyst font-semibold hover:underline whitespace-nowrap">
+                    {rewriting ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                    {pendingReply.reply_draft ? "Rewrite" : "Draft answer"}
+                  </button>
+                </div>
+                {pendingReply.reply_draft?.follow_up_date && (
+                  <div className="text-soft-violet">Follow-up reminder set for {pendingReply.reply_draft.follow_up_date}.</div>
+                )}
+                {pendingReply.reply_draft?.referral_email && (
+                  <div className="text-soft-violet">Added {pendingReply.reply_draft.referral_name || pendingReply.reply_draft.referral_email} as a new lead.</div>
+                )}
+              </div>
+            )}
+
             {/* AI GENERATOR */}
-            {selectedLead && (
+            {selectedLead && !pendingReply && (
               <div className="py-2">
                 {!aiDrafts ? (
                   <button

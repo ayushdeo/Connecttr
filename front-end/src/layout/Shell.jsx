@@ -7,6 +7,8 @@ import AnalyticsDashboard from "../screens/AnalyticsDashboard";
 import SettingsPanel from "../screens/SettingsPanel";
 import OrganizationSettings from "../screens/OrganizationSettings";
 import EmailHub from "../screens/EmailHub";
+import Outreach from "../screens/Outreach";
+import Pipeline from "../screens/Pipeline";
 import DemoSidebar from "../screens/DemoSidebar";
 import AppSidebar from "../components/ui/AppSidebar";
 
@@ -16,6 +18,8 @@ const PAGE_PATHS = {
   dashboard: "/dashboard",
   campaigns: "/campaigns",
   emailhub: "/email-hub",
+  outreach: "/outreach",
+  pipeline: "/pipeline",
   analytics: "/analytics",
   settings: "/settings",
   "settings/organization": "/settings/organization",
@@ -56,7 +60,9 @@ const Shell = () => {
     switch (activePage) {
       case "dashboard":     return <DashboardHome onNavigate={setActivePage} />;
       case "campaigns":     return <CampaignManager onNavigate={setActivePage} />;
-      case "emailhub":      return <EmailHub />;
+      case "emailhub":      return <EmailHub onNavigate={setActivePage} />;
+      case "outreach":      return <Outreach onNavigate={setActivePage} />;
+      case "pipeline":      return <Pipeline onNavigate={setActivePage} />;
       case "analytics":     return <AnalyticsDashboard onNavigate={setActivePage} />;
       case "settings":      return <SettingsPanel onNavigate={setActivePage} />;
       case "settings/organization": return <OrganizationSettings />;

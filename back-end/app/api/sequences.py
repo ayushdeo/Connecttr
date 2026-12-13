@@ -26,6 +26,8 @@ router = APIRouter(prefix="/sequences", tags=["sequences"])
 
 MAX_STEPS = 3
 EDITABLE = ("draft", "approved")
+# a lead in one of these stages is in a conversation, not a cold sequence
+PAST_COLD = ("Responded", "Replied", "Meeting booked", "Won", "Lost", "Bounced", "SpamComplaint")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -99,6 +101,10 @@ def _refusal(lead: dict, org_id: str, campaign_id: str) -> str | None:
         return "Lead is marked as Do Not Contact"
     if not lead.get("email"):
         return "Lead has no email address"
+    if lead.get("status") in PAST_COLD:
+        return f"Lead is past cold outreach ({lead['status']})"
+    if lead.get("sequence_active") is False:
+        return f"Lead's outreach was stopped ({lead.get('sequence_reason_stopped') or 'stopped'})"
     base = {"org_id": org_id, "campaign_id": campaign_id, "lead_id": public_id(lead)}
     if messages_col().find_one({**base, "status": {"$in": ["approved", "sending", "sent"]}}):
         return "This lead already has an approved or sent sequence in this campaign"
