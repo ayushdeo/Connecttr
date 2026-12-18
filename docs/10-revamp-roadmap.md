@@ -56,7 +56,7 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 
 ## Phase 3: Outreach done right
 
-- [ ] Decide the sending channel (see decisions below). Recommended: connect the user's own Google Workspace / Microsoft 365 mailbox via OAuth and send from it, with per-mailbox daily caps; or a provider that allows cold outreach. Keep Postmark only for system mail (invites).
+- [x] Sending channel: the user's own Gmail / Google Workspace mailbox via OAuth (decision 1). Refresh tokens encrypted (AES-256-GCM, `MAILBOX_TOKEN_KEY`); Email Hub and the outreach engine send through the Gmail API, follow-ups stay in one thread, the engine polls those threads for replies and bounces every 5 minutes. Per-mailbox daily cap. Microsoft 365 is not done yet; Postmark stays for verified-domain sends from Email Hub.
 - [x] Every outbound email: footer with company name, postal address and a signed unsubscribe link (`/u/{token}`, HMAC, no DB row), plus RFC 8058 one-click `List-Unsubscribe` headers. Approving or cold-sending is refused until the org has a postal address. Unsubscribe links, "unsubscribe" replies and spam complaints call `suppress()`: every lead with that address in the org becomes do-not-contact, unsent messages are cancelled, and the address goes on a suppression list that enrollment checks (`services/suppression.py`). Answers to someone who replied carry no footer.
 - [~] Campaign-linked sends (F6) and sender identities per org (F7, Settings → Outreach; sends from any other address are refused) done. Reply threading with `In-Reply-To`/`References` still open: follow-ups reuse the subject ("Re: …"), which threads in most clients but not all.
 - [x] **Sequences**: step 1 + up to 2 follow-ups at set intervals, auto-stopped by reply/bounce/unsubscribe; a scheduler sends due steps. The scheduler is the Java outreach engine ([outreach-engine/](../outreach-engine/README.md)): atomic claims, per-mailbox daily caps, retries, stop rules, dry-run sender by default.
@@ -83,8 +83,8 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 
 ## Phase 6: Production hardening
 
-- [ ] Same-site domains (`app.` / `api.`) or one origin, `SameSite=Lax` cookies (D2).
-- [~] Deployment: AWS (ECS Fargate + CloudFront + Terraform + OIDC deploys) is written up in [13-aws-deployment.md](13-aws-deployment.md) and replaces Render; not applied yet. GitHub Actions runs Python, Java, frontend and Terraform checks. Still to do: Sentry or similar, MongoDB backups.
+- [~] One origin with `SameSite=Lax` cookies (D2): done for the Lightsail deploy (`COOKIE_SAMESITE=lax`); the Fargate stack still uses `None` until it gets a custom domain.
+- [~] Deployment: start on one Lightsail box (Caddy + API + engine, ~$12/month; Terraform in `infra/lightsail`, manual **Deploy to Lightsail** workflow) and move to ECS Fargate (`infra/aws`) when it outgrows it. Both in [13-aws-deployment.md](13-aws-deployment.md); neither applied yet. GitHub Actions runs Python, Java, frontend and Terraform checks. Still to do: Sentry or similar, MongoDB backups.
 - [ ] Data retention + deletion (per lead and per org), privacy policy that matches what the app actually stores, DPA if you sell to EU customers.
 - [ ] Usage limits and costs per org (LLM tokens, searches, sends); billing if you're charging.
 - [ ] Vite migration for the frontend; split `CampaignManager.jsx` and `EmailHub.jsx`.

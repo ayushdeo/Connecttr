@@ -55,12 +55,12 @@ variable "engine_memory" {
 }
 
 variable "outreach_sender" {
-  description = "log (dry run: emails are logged, not sent) or postmark."
+  description = "gmail (send from connected mailboxes, log the rest), log (dry run) or postmark."
   type        = string
-  default     = "log"
+  default     = "gmail"
   validation {
-    condition     = contains(["log", "postmark"], var.outreach_sender)
-    error_message = "outreach_sender must be log or postmark."
+    condition     = contains(["gmail", "log", "postmark"], var.outreach_sender)
+    error_message = "outreach_sender must be gmail, log or postmark."
   }
 }
 
@@ -88,6 +88,7 @@ variable "api_secret_names" {
     "API_SECRET",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
+    "MAILBOX_TOKEN_KEY",
     "LLM_API_KEY",
     "SERPER_API_KEY",
     "SCRAPEDO_TOKEN",

@@ -8,10 +8,22 @@ package com.connecttr.outreach.send;
 public class SendException extends Exception {
 
     private final boolean retryable;
+    private boolean needsUser;
 
     public SendException(String message, boolean retryable) {
         super(message);
         this.retryable = retryable;
+    }
+
+    /** The mailbox needs the user (Gmail access revoked): hold the message instead of failing it. */
+    public static SendException needsUser(String message) {
+        SendException e = new SendException(message, false);
+        e.needsUser = true;
+        return e;
+    }
+
+    public boolean needsUser() {
+        return needsUser;
     }
 
     public SendException(String message, boolean retryable, Throwable cause) {

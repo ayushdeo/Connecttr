@@ -44,6 +44,11 @@ _DEFAULT_SECRET_KEY = "supersecretkey_change_me_in_production"
 _DEFAULT_API_SECRET = "change_me_in_prod"
 SECRET_KEY = os.getenv("SECRET_KEY") or _DEFAULT_SECRET_KEY
 API_SECRET = os.getenv("API_SECRET") or _DEFAULT_API_SECRET
+# Encrypts connected mailboxes' Google refresh tokens (AES-256-GCM). 32 random
+# bytes, base64. The outreach engine needs the same value to send.
+MAILBOX_TOKEN_KEY = os.getenv("MAILBOX_TOKEN_KEY", "").strip()
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
 # --- Webhooks ------------------------------------------------------------------
 # Postmark sends HTTP basic auth if the webhook URL contains credentials:
@@ -66,12 +71,17 @@ def can_self_signup(email: str | None) -> bool:
 
 
 # --- Cookies -----------------------------------------------------------------
-# Prod: frontend and API are on different sites, so cookies must be
-# SameSite=None; Secure. Dev runs on http://localhost, where Lax works and
-# Secure cookies would be dropped by some browsers.
+# Prod default: frontend and API on different sites (Fargate + CloudFront), so
+# cookies must be SameSite=None; Secure. The single-box deploy serves both from
+# one origin and sets COOKIE_SAMESITE=lax, which also blocks cross-site requests
+# from carrying the session (D2). Dev runs on http://localhost with Lax.
+COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "none").strip().lower()
+
+
 def auth_cookie_kwargs() -> dict:
     if IS_PROD:
-        return {"httponly": True, "secure": True, "samesite": "none"}
+        return {"httponly": True, "secure": True,
+                "samesite": COOKIE_SAMESITE if COOKIE_SAMESITE in ("lax", "strict", "none") else "none"}
     return {"httponly": True, "secure": False, "samesite": "lax"}
 
 
@@ -93,6 +103,13 @@ def check_startup() -> None:
         problems.append("SECRET_KEY is unset, the default, or shorter than 32 characters")
     if API_SECRET == _DEFAULT_API_SECRET:
         problems.append("API_SECRET is unset or the default")
+    if MAILBOX_TOKEN_KEY:
+        import base64, binascii
+        try:
+            if len(base64.b64decode(MAILBOX_TOKEN_KEY + "=" * (-len(MAILBOX_TOKEN_KEY) % 4), altchars=b"-_")) != 32:
+                problems.append("MAILBOX_TOKEN_KEY must be 32 bytes, base64-encoded")
+        except (binascii.Error, ValueError):
+            problems.append("MAILBOX_TOKEN_KEY is not valid base64")
     if os.getenv("POSTMARK_TOKEN") and len(POSTMARK_WEBHOOK_PASSWORD) < 16:
         problems.append("POSTMARK_TOKEN is set but POSTMARK_WEBHOOK_PASSWORD is missing or shorter than 16 characters")
     if problems:

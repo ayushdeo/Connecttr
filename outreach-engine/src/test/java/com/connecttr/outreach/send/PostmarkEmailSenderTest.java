@@ -58,7 +58,7 @@ class PostmarkEmailSenderTest {
         var token = new AtomicReference<String>();
         var sender = senderReplying(200, "{\"ErrorCode\":0,\"MessageID\":\"pm-123\"}", seen, token);
 
-        assertThat(sender.send(message, "maya@brightside.example.com")).isEqualTo("pm-123");
+        assertThat(sender.send(message, "maya@brightside.example.com", ThreadRef.NONE).providerId()).isEqualTo("pm-123");
 
         JsonNode sent = json.readTree(seen.get());
         assertThat(token.get()).isEqualTo("pm-token");
@@ -72,7 +72,7 @@ class PostmarkEmailSenderTest {
     void addsFooterAndOneClickUnsubscribe() throws Exception {
         var seen = new AtomicReference<String>();
         var sender = senderReplying(200, "{\"MessageID\":\"pm-1\"}", seen, new AtomicReference<>());
-        sender.send(message, "maya@brightside.example.com");
+        sender.send(message, "maya@brightside.example.com", ThreadRef.NONE);
 
         JsonNode sent = json.readTree(seen.get());
         assertThat(sent.path("TextBody").asString()).startsWith("Hi Maya, ...\n--").contains("1 Main St");
@@ -83,7 +83,7 @@ class PostmarkEmailSenderTest {
     @Test
     void serverErrorsAreRetryable() throws Exception {
         var sender = senderReplying(503, "unavailable", new AtomicReference<>(), new AtomicReference<>());
-        assertThatThrownBy(() -> sender.send(message, "maya@brightside.example.com"))
+        assertThatThrownBy(() -> sender.send(message, "maya@brightside.example.com", ThreadRef.NONE))
                 .isInstanceOfSatisfying(SendException.class, e -> assertThat(e.retryable()).isTrue());
     }
 
@@ -91,7 +91,7 @@ class PostmarkEmailSenderTest {
     void rejectedRecipientIsNotRetried() throws Exception {
         var sender = senderReplying(422, "{\"ErrorCode\":406,\"Message\":\"Inactive recipient\"}",
                 new AtomicReference<>(), new AtomicReference<>());
-        assertThatThrownBy(() -> sender.send(message, "maya@brightside.example.com"))
+        assertThatThrownBy(() -> sender.send(message, "maya@brightside.example.com", ThreadRef.NONE))
                 .isInstanceOfSatisfying(SendException.class, e -> {
                     assertThat(e.retryable()).isFalse();
                     assertThat(e.getMessage()).contains("Inactive recipient");

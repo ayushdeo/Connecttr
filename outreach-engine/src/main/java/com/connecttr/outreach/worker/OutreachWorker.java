@@ -17,6 +17,8 @@ import com.connecttr.outreach.config.OutreachProperties;
 import com.connecttr.outreach.model.OutboundMessage;
 import com.connecttr.outreach.send.EmailSender;
 import com.connecttr.outreach.send.SendException;
+import com.connecttr.outreach.send.SendResult;
+import com.connecttr.outreach.send.ThreadRef;
 import com.connecttr.outreach.store.MailboxQuota;
 import com.connecttr.outreach.store.OutboundStore;
 
@@ -32,6 +34,7 @@ import com.connecttr.outreach.store.OutboundStore;
 public class OutreachWorker {
 
     private static final Logger log = LoggerFactory.getLogger(OutreachWorker.class);
+    static final Duration NEEDS_USER_WAIT = Duration.ofHours(6);
 
     private final OutboundStore store;
     private final MailboxQuota quota;
@@ -103,15 +106,20 @@ public class OutreachWorker {
         }
 
         try {
-            String providerId = sender.send(m, to);
+            ThreadRef thread = store.threadRefFor(m);
+            SendResult result = sender.send(m, to, thread);
             Instant sentAt = clock.instant();
-            store.markSent(m, sender.name(), providerId, sentAt);
-            store.recordSentEmail(m, lead.get(), to, sender.name(), providerId, sentAt);
+            store.markSent(m, result, thread, sentAt);
+            store.recordSentEmail(m, lead.get(), to, result, thread, sentAt);
             store.scheduleNextStep(m, sentAt);
-            log.info("sent step {} to lead {} via {}", m.step(), m.leadId(), sender.name());
+            log.info("sent step {} to lead {} via {}", m.step(), m.leadId(), result.provider());
         } catch (SendException e) {
             quota.release(m.orgId(), m.fromEmail(), today);
-            if (e.retryable() && m.attempts() < props.maxAttempts()) {
+            if (e.needsUser()) {
+                // mailbox access expired: hold the message until the user reconnects, don't burn attempts
+                store.reschedule(m, now.plus(NEEDS_USER_WAIT), e.getMessage(), false);
+                log.warn("holding {}: {}", m.id(), e.getMessage());
+            } else if (e.retryable() && m.attempts() < props.maxAttempts()) {
                 Instant retryAt = now.plus(backoff(m.attempts()));
                 store.reschedule(m, retryAt, e.getMessage(), true);
                 log.warn("send of {} failed (attempt {}), retrying at {}: {}", m.id(), m.attempts(), retryAt,

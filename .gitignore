@@ -23,6 +23,7 @@ back-end/data/
 .env
 .env.*
 !.env.example
+!deploy/.env.prod.example
 
 # Eval run outputs (python -m evals.run)
 back-end/evals/results/

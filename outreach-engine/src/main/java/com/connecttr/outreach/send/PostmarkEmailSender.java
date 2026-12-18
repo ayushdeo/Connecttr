@@ -44,7 +44,7 @@ public class PostmarkEmailSender implements EmailSender {
     }
 
     @Override
-    public String send(OutboundMessage m, String toEmail) throws SendException {
+    public SendResult send(OutboundMessage m, String toEmail, ThreadRef thread) throws SendException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("From", m.fromEmail());
         payload.put("To", toEmail);
@@ -87,7 +87,7 @@ public class PostmarkEmailSender implements EmailSender {
         String body = response.body() == null ? "" : response.body();
         if (status == 200) {
             JsonNode node = json.readTree(body);
-            return node.path("MessageID").asString("");
+            return SendResult.of(name(), node.path("MessageID").asString(""));
         }
         // 429 and 5xx are worth retrying; 401/422 (bad token, bad address, inactive recipient) are not
         boolean retryable = status == 429 || status >= 500;

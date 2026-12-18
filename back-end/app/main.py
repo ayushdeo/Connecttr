@@ -92,6 +92,9 @@ app.include_router(sequences_router)
 from app.api.outreach import router as outreach_router
 app.include_router(outreach_router)
 
+from app.api.mailboxes import router as mailboxes_router
+app.include_router(mailboxes_router)
+
 from app.api.meetings import router as meetings_router
 app.include_router(meetings_router)
 

@@ -42,6 +42,8 @@ def create_indexes():
     emails.create_index([("org_id", 1), ("lead_id", 1)])
     emails.create_index("campaign_id")
     emails.create_index("provider_msg_id")
+    emails.create_index([("org_id", 1), ("provider", 1), ("provider_msg_id", 1)])
+    emails.create_index([("org_id", 1), ("lead_id", 1), ("thread_id", 1), ("created_at", -1)])
     print(" Emails indexes created.")
 
     # OUTBOUND MESSAGES (sequences; sent by outreach-engine, which creates the same indexes)
@@ -49,6 +51,13 @@ def create_indexes():
     om.create_index("id", unique=True)
     om.create_index([("org_id", 1), ("campaign_id", 1), ("lead_id", 1), ("step", 1)], unique=True)
     om.create_index([("status", 1), ("send_after", 1)])
+    # the reply poller scans recent Gmail threads
+    om.create_index([("status", 1), ("thread_id", 1), ("sent_at", -1)])
+
+    # connected Gmail mailboxes: one per address per org
+    mb = get_database()["mailboxes"]
+    mb.create_index("id", unique=True)
+    mb.create_index([("org_id", 1), ("email", 1), ("provider", 1)], unique=True)
     print(" Outbound message indexes created.")
 
     # CAMPAIGNS

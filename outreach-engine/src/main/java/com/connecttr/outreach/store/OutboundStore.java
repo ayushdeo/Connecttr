@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
 
 import com.connecttr.outreach.model.MessageStatus;
 import com.connecttr.outreach.model.OutboundMessage;
+import com.connecttr.outreach.send.SendResult;
+import com.connecttr.outreach.send.ThreadRef;
 
 /**
  * Every read and write this service makes to MongoDB. Status changes are
@@ -66,14 +68,49 @@ public class OutboundStore {
         return Optional.ofNullable(doc).map(OutboundMessage::from);
     }
 
-    public void markSent(OutboundMessage m, String provider, String providerMessageId, Instant now) {
-        update(m, MessageStatus.SENDING, new Update()
+    public void markSent(OutboundMessage m, SendResult result, ThreadRef thread, Instant now) {
+        Update u = new Update()
                 .set("status", MessageStatus.SENT)
-                .set("provider", provider)
-                .set("provider_msg_id", providerMessageId)
+                .set("provider", result.provider())
+                .set("provider_msg_id", result.providerId())
                 .set("sent_at", Date.from(now))
                 .set("last_error", null)
-                .unset("lease_until"));
+                .unset("lease_until");
+        threadFields(m, result, thread).forEach(u::set);
+        update(m, MessageStatus.SENDING, u);
+    }
+
+    /** Gmail thread id, our Message-ID and the References chain, so later steps and replies stay in one thread. */
+    private static java.util.Map<String, Object> threadFields(OutboundMessage m, SendResult result, ThreadRef thread) {
+        java.util.Map<String, Object> f = new java.util.LinkedHashMap<>();
+        if (result.threadId() == null) {
+            return f;
+        }
+        java.util.List<String> refs = new java.util.ArrayList<>(thread.references());
+        if (thread.isReply()) {
+            refs.add(thread.inReplyTo());
+        }
+        f.put("thread_id", result.threadId());
+        f.put("rfc_message_id", result.rfcMessageId());
+        f.put("references", refs.subList(Math.max(0, refs.size() - 10), refs.size()));
+        f.put("mailbox_email", m.fromEmail() == null ? null : m.fromEmail().trim().toLowerCase());
+        return f;
+    }
+
+    /** Thread of the latest earlier step that went out through Gmail, or {@link ThreadRef#NONE}. */
+    public ThreadRef threadRefFor(OutboundMessage m) {
+        if (m.step() <= 1) {
+            return ThreadRef.NONE;
+        }
+        Query q = new Query(where("org_id").is(m.orgId()).and("campaign_id").is(m.campaignId())
+                .and("lead_id").is(m.leadId()).and("status").is(MessageStatus.SENT).and("step").lt(m.step())
+                .and("thread_id").ne(null)).with(Sort.by(Sort.Direction.DESC, "step"));
+        Document prev = mongo.findOne(q, Document.class, MESSAGES);
+        if (prev == null) {
+            return ThreadRef.NONE;
+        }
+        return new ThreadRef(prev.getString("thread_id"), prev.getString("rfc_message_id"),
+                prev.getList("references", String.class, java.util.List.of()));
     }
 
     /** Puts the message back in the queue to try again at {@code retryAt}. */
@@ -148,8 +185,10 @@ public class OutboundStore {
     }
 
     /** Writes the sent email into the lead's thread and moves the lead to Sent. */
-    public void recordSentEmail(OutboundMessage m, Document lead, String toEmail, String provider,
-                                String providerMessageId, Instant now) {
+    public void recordSentEmail(OutboundMessage m, Document lead, String toEmail, SendResult result,
+                                ThreadRef thread, Instant now) {
+        String provider = result.provider();
+        String providerMessageId = result.providerId();
         Document email = new Document()
                 .append("id", UUID.randomUUID().toString().replace("-", ""))
                 .append("org_id", m.orgId())
@@ -167,6 +206,7 @@ public class OutboundStore {
                 // the Python API stores epoch seconds here (time.time())
                 .append("created_at", now.toEpochMilli() / 1000.0)
                 .append("events", new java.util.ArrayList<>());
+        threadFields(m, result, thread).forEach(email::append);
         mongo.insert(email, EMAILS);
 
         Query byId = new Query(where("_id").is(lead.get("_id")).and("org_id").is(m.orgId()));

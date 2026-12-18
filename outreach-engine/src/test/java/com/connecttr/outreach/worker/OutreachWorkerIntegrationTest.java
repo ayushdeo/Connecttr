@@ -28,6 +28,8 @@ import com.connecttr.outreach.model.MessageStatus;
 import com.connecttr.outreach.model.OutboundMessage;
 import com.connecttr.outreach.send.EmailSender;
 import com.connecttr.outreach.send.SendException;
+import com.connecttr.outreach.send.SendResult;
+import com.connecttr.outreach.send.ThreadRef;
 import com.connecttr.outreach.store.MailboxQuota;
 import com.connecttr.outreach.store.OutboundStore;
 import com.mongodb.client.MongoClients;
@@ -59,7 +61,7 @@ class OutreachWorkerIntegrationTest {
 
     private OutreachWorker worker(int dailyCap) {
         var props = new OutreachProperties(Duration.ofSeconds(30), 20, Duration.ofMinutes(5), 3, dailyCap, "log",
-                "test-worker", null);
+                "test-worker", null, null, null, null);
         return new OutreachWorker(store, quota, sender, props, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -253,8 +255,25 @@ class OutreachWorkerIntegrationTest {
     }
 
     /** Records sends instead of emailing; can be told to fail. */
+    @Test
+    void followUpsGoIntoTheFirstEmailsThread() {
+        message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
+        worker(30).runOnce();
+        Document s1 = msg("s1");
+        assertThat(s1.getString("thread_id")).isEqualTo("thread-lead1");
+        assertThat(s1.getString("rfc_message_id")).isEqualTo("<s1@x>");
+
+        message("s2", "lead1", 2, 0, NOW.minusSeconds(30));
+        worker(30).runOnce();
+        assertThat(sender.threads.get(0)).isEqualTo(ThreadRef.NONE);
+        assertThat(sender.threads.get(1).threadId()).isEqualTo("thread-lead1");
+        assertThat(sender.threads.get(1).inReplyTo()).isEqualTo("<s1@x>");
+        assertThat(msg("s2").getList("references", String.class)).containsExactly("<s1@x>");
+    }
+
     static class FakeSender implements EmailSender {
         final List<String> sent = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<ThreadRef> threads = java.util.Collections.synchronizedList(new ArrayList<>());
         SendException failWith;
 
         @Override
@@ -263,10 +282,11 @@ class OutreachWorkerIntegrationTest {
         }
 
         @Override
-        public String send(OutboundMessage m, String toEmail) throws SendException {
+        public SendResult send(OutboundMessage m, String toEmail, ThreadRef thread) throws SendException {
             if (failWith != null) throw failWith;
             sent.add(m.id() + "->" + toEmail);
-            return "fake-" + m.id();
+            threads.add(thread);
+            return new SendResult("fake", "fake-" + m.id(), "thread-" + m.leadId(), "<" + m.id() + "@x>");
         }
     }
 }

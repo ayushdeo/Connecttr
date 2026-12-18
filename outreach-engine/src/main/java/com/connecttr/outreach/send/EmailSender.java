@@ -5,14 +5,13 @@ import com.connecttr.outreach.model.OutboundMessage;
 /** Hands one message to an email provider. */
 public interface EmailSender {
 
-    /** Provider name stored on the sent message (e.g. "postmark", "log"). */
+    /** Provider name for logs (e.g. "gmail", "postmark", "log"). */
     String name();
 
     /**
-     * Sends the message to {@code toEmail}.
+     * Sends the message to {@code toEmail}; a follow-up goes into {@code thread}.
      *
-     * @return the provider's message id
      * @throws SendException when the provider refuses or cannot be reached
      */
-    String send(OutboundMessage message, String toEmail) throws SendException;
+    SendResult send(OutboundMessage message, String toEmail, ThreadRef thread) throws SendException;
 }

@@ -1,10 +1,10 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Body
 from pydantic import BaseModel, EmailStr
-import time, uuid, os, json
+import time, uuid
 from typing import List, Optional, Dict, Any
 
 from app.services.email_writer import generate_email_templates
-from app.services.postmark_client import send_postmark_email, PostmarkError
+from app.services.postmark_client import send_postmark_email
 from app.services.reply_classifier import classify_reply
 from app.services.email_service import check_send_limits, upsert_leads_to_hub, is_domain_blacklisted, process_bounce
 from app.db import get_leads_collection, get_emails_collection
@@ -18,7 +18,9 @@ from fastapi import Depends
 from app.core.deps import get_current_user_with_org
 from app.core.tenancy import find_lead, get_lead_or_404, find_campaign, doc_filter, public_id, to_jsonable
 from app.core.webhooks import verify_postmark_basic_auth
+from app.api.pipeline import verify_api_key
 from app.models.user_model import UserInDB
+from app.services import gmail
 from app.services import outreach_settings as ost
 from app.services.events import record_event
 from app.services.reply_handling import draft_reply, on_inbound
@@ -89,7 +91,6 @@ def make_templates(body: TemplateReq, current_user: UserInDB = Depends(get_curre
 # ---- send via Postmark
 from app.core.limiter import limiter
 from app.db import get_database
-import random
 from datetime import datetime
 
 from app.services.campaign_health import check_campaign_health
@@ -190,16 +191,39 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     if is_domain_blacklisted(recipient, current_user.org_id):
         raise HTTPException(400, f"Domain blacklisted: {recipient.split('@')[-1]}")
 
-    resp = send_postmark_email(
-        campaign_id=body.campaign_id,
-        lead_id=public_id(lead),
-        to_email=recipient, 
-        from_email=body.from_email,
-        subject=body.draft.get("subject","(no subject)"),
-        text_body=text_body,
-        extra_headers=headers,
-    )
-    
+    subject = body.draft.get("subject", "(no subject)")
+    mailbox = gmail.find_mailbox(org_id, str(body.from_email))
+    thread_fields = {}
+    if mailbox:
+        # Send from the user's own Gmail; stay in the lead's thread if there is one
+        if mailbox.get("status") == "reconnect":
+            raise HTTPException(400, f"Reconnect {mailbox['email']} in Settings → Outreach; Google access expired")
+        prev = emails_col.find_one({"org_id": org_id, "lead_id": public_id(lead), "thread_id": {"$exists": True},
+                                    "mailbox_email": mailbox["email"]}, sort=[("created_at", -1)])
+        refs = (prev or {}).get("references", [])
+        try:
+            sent = gmail.send(mailbox, to_email=recipient, subject=subject, body=text_body,
+                              thread_id=(prev or {}).get("thread_id"),
+                              in_reply_to=(prev or {}).get("rfc_message_id"), references=refs,
+                              headers={h["Name"]: h["Value"] for h in headers})
+        except gmail.GmailError as e:
+            raise HTTPException(502 if e.retryable else 400, str(e))
+        provider, provider_id = "gmail", sent["id"]
+        thread_fields = {"thread_id": sent["thread_id"], "rfc_message_id": sent["message_id"],
+                         "mailbox_email": mailbox["email"],
+                         "references": [*refs, *([prev["rfc_message_id"]] if prev and prev.get("rfc_message_id") else [])][-10:]}
+    else:
+        resp = send_postmark_email(
+            campaign_id=body.campaign_id,
+            lead_id=public_id(lead),
+            to_email=recipient,
+            from_email=body.from_email,
+            subject=subject,
+            text_body=text_body,
+            extra_headers=headers,
+        )
+        provider, provider_id = "postmark", resp.get("MessageID")
+
     # persist message with performance metadata
     msg = {
         "id": uuid.uuid4().hex, 
@@ -207,9 +231,10 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
         "lead_id": public_id(lead),
         "campaign_id": body.campaign_id,
         "direction": "outbound", 
-        "provider": "postmark",
-        "provider_msg_id": resp.get("MessageID"), 
-        "subject": body.draft.get("subject",""),
+        "provider": provider,
+        "provider_msg_id": provider_id,
+        **thread_fields,
+        "subject": subject,
         "text": text_body,
         "sent_variant": final_choice, # A | B | C
         "structural_feature": body.draft.get("structural_feature"),
@@ -218,7 +243,7 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     }
     emails_col.insert_one(msg)
     record_event(org_id, "sent", lead_id=public_id(lead), campaign_id=body.campaign_id, variant=final_choice,
-                 dedupe_key=f"sent:{msg['id']}", provider="postmark", reply=bool(lead.get("last_reply_at")))
+                 dedupe_key=f"sent:{msg['id']}", provider=provider, reply=bool(lead.get("last_reply_at")))
     if body.reply_to_message_id:
         emails_col.update_one({"id": body.reply_to_message_id, "org_id": org_id},
                               {"$set": {"answered_at": time.time()}})
@@ -325,6 +350,92 @@ def list_replies(only_open: bool = True, current_user: UserInDB = Depends(get_cu
     return out
 
 
+# ---- replies, from any channel ---------------------------------------------------
+
+def ingest_reply(lead: dict, cid: str | None, *, text: str, subject: str, provider: str,
+                 provider_msg_id: str | None, sender: str | None, background: BackgroundTasks | None = None,
+                 extra: dict | None = None) -> dict | None:
+    """Store a prospect's reply, stop their follow-ups, classify it and queue the AI answer.
+    Returns None when this reply was already stored (webhook retry, two pollers)."""
+    emails_col = get_emails_collection()
+    lid = lead.get("id")
+    if provider_msg_id and emails_col.find_one({"provider": provider, "provider_msg_id": provider_msg_id,
+                                                "org_id": lead.get("org_id")}):
+        return None
+    last_out = emails_col.find_one({"lead_id": lid, "direction": "outbound"}, sort=[("created_at", -1)])
+    classification = classify_reply((last_out or {}).get("text", ""), text)
+    msg = {
+        "id": uuid.uuid4().hex,
+        "org_id": lead.get("org_id"),
+        "lead_id": lid,
+        "campaign_id": cid,
+        "direction": "inbound",
+        "provider": provider,
+        "provider_msg_id": provider_msg_id,
+        "subject": subject,
+        "text": text,
+        "created_at": time.time(),
+        "classification": classification,
+        **(extra or {}),
+        # Keep only routing metadata, not the whole raw payload (S8)
+        "events": [{"type": "reply_inbound", "t": time.time(), "from": sender, "message_id": provider_msg_id}],
+    }
+    emails_col.insert_one(msg)
+    get_leads_collection().update_one(doc_filter(lead), {"$set": {
+        "status": "Responded" if lead.get("status") not in ("Meeting booked", "Won", "Lost") else lead["status"],
+        "sequence_active": False,
+        "sequence_reason_stopped": "replied",
+    }})
+    on_inbound(lead, msg)
+    if background is not None:
+        background.add_task(draft_reply, msg["id"], lead.get("org_id"))  # after the caller gets its 200
+    else:
+        draft_reply(msg["id"], lead.get("org_id"))
+    return msg
+
+
+class GmailInbound(BaseModel):
+    org_id: str
+    lead_id: str
+    campaign_id: Optional[str] = None
+    kind: str = "reply"              # reply | bounce
+    gmail_message_id: str
+    rfc_message_id: Optional[str] = None
+    thread_id: Optional[str] = None
+    mailbox_email: Optional[str] = None
+    sender: Optional[str] = None
+    subject: str = ""
+    text: str = ""
+
+
+@router.post("/webhooks/gmail/inbound", dependencies=[Depends(verify_api_key)])
+def gmail_inbound(body: GmailInbound, background: BackgroundTasks):
+    """The outreach engine polls the Gmail threads it started and posts each new
+    message from the prospect (or a bounce notice) here. Internal: X-API-KEY."""
+    lead = get_leads_collection().find_one({"org_id": body.org_id, "id": body.lead_id})
+    if not lead:
+        return {"ok": True, "status": "orphaned"}
+    if body.kind == "bounce":
+        if get_emails_collection().find_one({"provider": "gmail", "provider_msg_id": body.gmail_message_id}):
+            return {"ok": True, "status": "duplicate"}
+        get_emails_collection().insert_one({
+            "id": uuid.uuid4().hex, "org_id": body.org_id, "lead_id": body.lead_id, "campaign_id": body.campaign_id,
+            "direction": "system", "provider": "gmail", "provider_msg_id": body.gmail_message_id,
+            "subject": body.subject, "text": body.text[:2000], "created_at": time.time(), "events": []})
+        get_leads_collection().update_one(doc_filter(lead), {"$set": {
+            "status": "Bounced", "sequence_active": False, "sequence_reason_stopped": "bounced"}})
+        stop_sequence(body.org_id, body.lead_id, "bounced")
+        record_event(body.org_id, "bounced", lead_id=body.lead_id, campaign_id=body.campaign_id,
+                     dedupe_key=f"bounced:gmail:{body.gmail_message_id}")
+        return {"ok": True, "status": "bounce"}
+    msg = ingest_reply(lead, body.campaign_id or lead.get("campaign_id"), text=body.text, subject=body.subject,
+                       provider="gmail", provider_msg_id=body.gmail_message_id, sender=body.sender,
+                       background=background,
+                       extra={"thread_id": body.thread_id, "rfc_message_id": body.rfc_message_id,
+                              "mailbox_email": body.mailbox_email})
+    return {"ok": True, "status": "stored" if msg else "duplicate"}
+
+
 # ---- webhooks (Postmark)
 @router.get("/webhooks/postmark/inbound")
 def postmark_inbound_check():
@@ -360,60 +471,15 @@ def postmark_inbound(background: BackgroundTasks, payload: Dict[str, Any] = Body
         # return 200 to avoid retries
         return {"ok": True, "status": "orphaned"}
     
-    # 3. Store Message
-    emails_col = get_emails_collection()
-    leads_col = get_leads_collection()
-    
+    lead = get_leads_collection().find_one({"id": lid, "campaign_id": cid})
+    if not lead:
+        log.warning(f"[Webhook] Reply for unknown lead/campaign: {mailbox_hash}")
+        return {"ok": True, "status": "orphaned"}
     try:
-        # The lead must exist and belong to the campaign named in the address
-        lead = leads_col.find_one({"id": lid, "campaign_id": cid})
-        if not lead:
-            log.warning(f"[Webhook] Reply for unknown lead/campaign: {mailbox_hash}")
-            return {"ok": True, "status": "orphaned"}
-
-        last_out = emails_col.find_one({"lead_id": lid, "direction": "outbound"}, sort=[("created_at", -1)])
-        orig_body = last_out.get("text", "") if last_out else ""
-
-        # Call AI Classifier
-        classification = classify_reply(orig_body, text)
-
-        msg = {
-            "id": uuid.uuid4().hex, 
-            "org_id": lead.get("org_id"),
-            "lead_id": lid, 
-            "campaign_id": cid,
-            "direction": "inbound", 
-            "provider": "postmark",
-            "provider_msg_id": msg_id,
-            "subject": subj, 
-            "text": text, 
-            "created_at": time.time(),
-            "classification": classification,
-            # Keep only routing metadata, not the whole raw payload (S8)
-            "events": [{"type": "reply_inbound", "t": time.time(),
-                        "from": payload.get("From"), "message_id": msg_id}]
-        }
-        emails_col.insert_one(msg)
-
-        # 4. Update Lead State (STOP SEQUENCE)
-        leads_col.update_one(
-            doc_filter(lead),
-            {
-                "$set": {
-                    "status": "Responded" if lead.get("status") not in ("Meeting booked", "Won", "Lost") else lead["status"],
-                    "sequence_active": False,
-                    "sequence_reason_stopped": "replied"
-                }
-            }
-        )
-        on_inbound(lead, msg)
-        # the AI answer is drafted after Postmark gets its 200
-        background.add_task(draft_reply, msg["id"], lead.get("org_id"))
+        ingest_reply(lead, cid, text=text, subject=subj, provider="postmark", provider_msg_id=msg_id,
+                     sender=payload.get("From"), background=background)
     except Exception as e:
-        log.error(f"DB Error in Inbound Webhook: {e}")
-        # Always return OK to keep Postmark happy
-        pass
-
+        log.error(f"DB Error in Inbound Webhook: {e}")  # always 200 so Postmark doesn't retry forever
     return {"ok": True}
 
 @router.get("/webhooks/postmark/events")

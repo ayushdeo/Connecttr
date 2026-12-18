@@ -118,10 +118,16 @@ locals {
       { name = "OUTREACH_DAILY_CAP", value = tostring(var.outreach_daily_cap) },
       { name = "POSTMARK_BROADCAST", value = lookup(local.api_environment, "POSTMARK_BROADCAST", "") },
       { name = "INBOUND_DOMAIN", value = lookup(local.api_environment, "INBOUND_DOMAIN", "") },
+      # Gmail replies go to the API through CloudFront (the load balancer only accepts CloudFront)
+      { name = "API_INTERNAL_URL", value = local.api_environment["BACKEND_PUBLIC_URL"] },
     ]
     secrets = [
       { name = "MONGO_URI", valueFrom = local.secret_refs["MONGO_URI"] },
       { name = "POSTMARK_TOKEN", valueFrom = local.secret_refs["POSTMARK_TOKEN"] },
+      { name = "API_SECRET", valueFrom = local.secret_refs["API_SECRET"] },
+      { name = "GOOGLE_CLIENT_ID", valueFrom = local.secret_refs["GOOGLE_CLIENT_ID"] },
+      { name = "GOOGLE_CLIENT_SECRET", valueFrom = local.secret_refs["GOOGLE_CLIENT_SECRET"] },
+      { name = "MAILBOX_TOKEN_KEY", valueFrom = local.secret_refs["MAILBOX_TOKEN_KEY"] },
     ]
     healthCheck = {
       command     = ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health || exit 1"]

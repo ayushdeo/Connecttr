@@ -1,0 +1,8 @@
+# Default config baked into the image: serve the app on :80 with SPA fallback.
+# The production box mounts deploy/Caddyfile over this (HTTPS + /api proxy).
+:80 {
+	root * /srv
+	encode zstd gzip
+	try_files {path} /index.html
+	file_server
+}

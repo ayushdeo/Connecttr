@@ -1,11 +1,144 @@
 # 13. Deploying on AWS
 
-Infrastructure is Terraform in [`infra/aws/`](../infra/aws); images and the frontend
-ship with the **Deploy to AWS** GitHub Actions workflow
-([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)). Nothing has been
-created on AWS yet: this page is the runbook for doing it.
+Two ways to run Connecttr on AWS. Start with **one Lightsail box**; move to **Fargate**
+when one box is no longer enough. Both use the same Docker images and the same
+MongoDB, so the move is a redeploy, not a rewrite. Nothing has been created on AWS yet:
+this page is the runbook for both.
 
-## Architecture
+| | Lightsail (start here) | Fargate (scale path) |
+|---|---|---|
+| What runs where | Caddy + API + outreach engine on one VM, MongoDB on Atlas | API and engine as ECS services behind a load balancer, frontend on S3 + CloudFront |
+| Cost | about $12 a month (2 GB bundle); Atlas M0 free | about $50 a month before traffic |
+| Setup | `terraform apply`, point a domain at the IP, copy `.env`, run a workflow | `terraform apply`, set repository variables, run a workflow |
+| HTTPS | Caddy gets Let's Encrypt certificates itself | CloudFront default certificate (custom domain is a later step) |
+| Limits | one machine: a restart means a minute of downtime; no autoscaling | none that matter at this stage |
+| Code | [`infra/lightsail/`](../infra/lightsail), [`deploy/`](../deploy), [`deploy-lightsail.yml`](../.github/workflows/deploy-lightsail.yml) | [`infra/aws/`](../infra/aws), [`deploy.yml`](../.github/workflows/deploy.yml) |
+
+Email does not go through AWS in either case. Users connect their own Gmail or Google
+Workspace mailbox (Settings → Outreach) and Connecttr sends from it through the Gmail
+API (see *Gmail sending* below). Amazon SES isn't used: AWS's acceptable-use policy rules
+out unsolicited email.
+
+## Option C: one Lightsail box
+
+```
+           https://app.example.com
+                     │
+             ┌───────┴────────┐  Lightsail instance (Ubuntu 24.04, 2 GB + 2 GB swap)
+             │ Caddy (web)    │  TLS, static React app, /api/* → api:8000
+             ├────────────────┤
+             │ api (FastAPI)  │──────────────┐
+             ├────────────────┤              │
+             │ engine (Java)  │── Gmail API  │
+             └────────────────┘              ▼
+                                       MongoDB Atlas (M0)
+```
+
+App and API share one origin, so the browser never makes a cross-site request and
+session cookies are `SameSite=Lax`.
+
+### First deploy
+
+1. **Domain.** You need one: Google OAuth doesn't accept bare IP addresses as
+   redirect URIs, and Caddy needs a name to get a certificate for. Any registrar works.
+2. **MongoDB Atlas.** Create a free M0 cluster, a database user, and allow access from
+   anywhere (`0.0.0.0/0`) or, after step 4, from the box's static IP only. Copy the
+   `mongodb+srv://` connection string.
+3. **SSH key for deploys.**
+   ```bash
+   ssh-keygen -t ed25519 -f connecttr-deploy -N "" -C connecttr-deploy
+   ```
+4. **Create the box.**
+   ```bash
+   cd infra/lightsail
+   terraform init
+   terraform apply -var "ssh_public_key=$(cat ../../connecttr-deploy.pub)"
+   ```
+   Note the `static_ip` output. Create a DNS A record for your domain pointing at it.
+5. **Google Cloud Console** (the same OAuth client as sign-in):
+   - Enable the **Gmail API**.
+   - OAuth consent screen → scopes: add `gmail.send` and `gmail.readonly`. While the
+     app is in *Testing*, add each person who will connect a mailbox as a test user
+     (limit 100). Going public with these scopes needs Google's verification, which
+     includes a security assessment for `gmail.readonly`; stay in Testing until you
+     have paying users.
+   - Authorized redirect URIs:
+     `https://<domain>/api/auth/callback/google` and
+     `https://<domain>/api/mailboxes/google/callback`.
+6. **Secrets on the box.**
+   ```bash
+   scp deploy/.env.prod.example ubuntu@<ip>:/opt/connecttr/.env
+   ssh ubuntu@<ip> 'chmod 600 /opt/connecttr/.env && nano /opt/connecttr/.env'
+   ```
+   Fill in every value. Generate `MAILBOX_TOKEN_KEY` once and keep a copy somewhere
+   safe: if it changes, every connected mailbox has to reconnect.
+7. **GitHub.** Repository variable `LIGHTSAIL_HOST` = the static IP; repository secret
+   `LIGHTSAIL_SSH_KEY` = the contents of `connecttr-deploy` (the private key). Create a
+   `production` environment if you want a required reviewer before deploys.
+8. **Deploy.** Actions → **Deploy to Lightsail** → Run workflow. It builds the three
+   images, pushes them to GitHub Container Registry, copies `deploy/` to the box, pulls
+   and restarts, then waits for the API's health check.
+9. **Sign in** at `https://<domain>` with an address in `BOOTSTRAP_ADMIN_EMAILS`, then
+   Settings → Outreach → **Connect Gmail or Google Workspace**.
+
+### Running it
+
+```bash
+ssh ubuntu@<ip>
+cd /opt/connecttr
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f --tail 100 engine
+docker compose -f docker-compose.prod.yml restart api
+```
+
+- **Backups.** Atlas M0 has no automatic backups. Run `mongodump` on a schedule (from
+  the box, or a scheduled GitHub Action) and keep the dumps off the box. Lightsail
+  snapshots ($0.05/GB-month) cover the server itself.
+- **Memory.** The compose file caps the API at 600 MB and the engine at 640 MB; the
+  2 GB swap absorbs spikes. If `docker stats` shows them pinned, move to `medium_3_0`
+  (4 GB, $24) with `-var bundle_id=medium_3_0`; Lightsail resizes through a snapshot.
+- **Database on the box.** `docker compose --profile localdb up -d` runs MongoDB 7
+  locally (set `MONGO_URI=mongodb://mongo:27017`). Cheaper than a paid Atlas tier, but
+  backups are then entirely yours.
+
+### When to move to Fargate
+
+Move when any of these is true: you need deploys without a minute of downtime; the
+engine and API need more than 4 GB together; discovery jobs slow the API for users; or
+a customer asks about your infrastructure's availability. The steps are under
+*Option A* below; point `MONGO_URI` at the same Atlas cluster and nothing is migrated.
+
+## Gmail sending
+
+- **Connect.** Settings → Outreach → Connect. Google asks for permission to send and to
+  read mail. Connecttr stores only the refresh token, encrypted with AES-256-GCM under
+  `MAILBOX_TOKEN_KEY`, and adds the address to the org's senders.
+- **Send.** Email Hub sends and the outreach engine's sequence steps go out through
+  `users.messages.send` from that mailbox. Step 2 and later go into the same Gmail
+  thread (`threadId`, `In-Reply-To`, `References`). Cold emails carry the footer and
+  `List-Unsubscribe` headers, as with Postmark.
+- **Replies.** Gmail has no per-message webhook without Pub/Sub, so the engine checks
+  every thread it started in the last 30 days, every 5 minutes
+  (`OUTREACH_REPLY_POLL_INTERVAL`). A new message from the prospect goes to the API
+  (`POST /emailhub/webhooks/gmail/inbound`, `X-API-KEY`), which stops the sequence,
+  classifies the reply and drafts the answer. A message from `mailer-daemon` marks the
+  lead as bounced. Connecttr only reads threads it started, nothing else in the inbox.
+- **Limits.** Gmail allows about 2,000 messages a day for Workspace (500 for a free
+  account), but cold email should stay far below that: keep `OUTREACH_DAILY_CAP` around
+  30 per mailbox, and warm new mailboxes up.
+- **Access revoked.** If the user removes Connecttr in their Google account, the next
+  send marks the mailbox *reconnect*; its messages wait (no attempts are used up) until
+  someone reconnects it in Settings.
+- **Without a connected mailbox** the engine only logs what it would send. Email Hub
+  can still send through Postmark from a verified domain.
+
+## Option A: ECS Fargate (scale path)
+
+Infrastructure is Terraform in [`infra/aws/`](../infra/aws); images and the frontend
+ship with the **Deploy to AWS** workflow
+([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)).
+
+### Architecture
 
 ```
             https://<id>.cloudfront.net
@@ -40,7 +173,7 @@ Design choices:
   ECR repositories, the two ECS services, the bucket and the distribution.
 - **Graviton (ARM64) Fargate**, about 20% cheaper; images are built on GitHub's ARM runners.
 
-## Cost while running (us-east-1, approximate)
+### Cost while running (us-east-1, approximate)
 
 | Item | Per month |
 |---|---|
@@ -56,7 +189,7 @@ whole stack comes back with `apply` + one deploy), or set `api_desired_count` an
 `engine_desired_count` to 0 (the load balancer and IPs still cost ~$25). New AWS accounts
 get starter credits that cover a few months of this; check the Billing console.
 
-## First deploy
+### First deploy
 
 Needs: an AWS account, the AWS CLI (`aws configure` or `aws sso login`) with admin rights
 for the first apply, Terraform ≥ 1.6, and a MongoDB Atlas cluster whose network access
@@ -97,7 +230,7 @@ api_environment = {
 }
 ```
 
-## Later improvements
+### Later improvements
 
 - A custom domain with an ACM certificate (and HTTPS from CloudFront to the ALB).
 - Remote Terraform state in S3 with locking (`backend.tf`), needed once more than one person applies.

@@ -26,8 +26,17 @@ outreach:
   lease: 5m
   max-attempts: 3
   daily-cap: 30
-  # log = dry run (default); postmark = real sends
-  sender: log
+  # gmail = send from mailboxes users connected in Settings (default; any other
+  #         from address is only logged); log = dry run only; postmark = Postmark
+  sender: gmail
+  reply-poll-interval: 5m
+  gmail:
+    token-key: ${MAILBOX_TOKEN_KEY:}
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+  api:
+    url: ${API_INTERNAL_URL:http://localhost:8000}
+    secret: ${API_SECRET:}
   postmark:
     token: ${POSTMARK_TOKEN:}
     message-stream: ${POSTMARK_BROADCAST:}

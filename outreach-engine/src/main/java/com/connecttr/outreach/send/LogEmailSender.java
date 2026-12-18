@@ -18,10 +18,10 @@ public class LogEmailSender implements EmailSender {
     }
 
     @Override
-    public String send(OutboundMessage message, String toEmail) {
+    public SendResult send(OutboundMessage message, String toEmail, ThreadRef thread) {
         String id = "log-" + UUID.randomUUID();
         log.info("[dry run] would send step {} of campaign {} to {} from {}: {}",
                 message.step(), message.campaignId(), toEmail, message.fromEmail(), message.subject());
-        return id;
+        return SendResult.of(name(), id);
     }
 }
