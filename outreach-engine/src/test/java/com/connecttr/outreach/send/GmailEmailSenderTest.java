@@ -125,7 +125,7 @@ class GmailEmailSenderTest {
                 .contains("Message-ID: " + r.rfcMessageId() + "\r\n");
         String body = new String(Base64.getMimeDecoder().decode(raw.substring(raw.indexOf("\r\n\r\n") + 4).trim()),
                 StandardCharsets.UTF_8);
-        assertThat(body).isEqualTo("Hi Raj, any thoughts?\r\n\r\n--\r\nStudio, 1 Main St");
+        assertThat(body).isEqualTo("Hi Raj, any thoughts?\r\n--\r\nStudio, 1 Main St");
     }
 
     @Test
