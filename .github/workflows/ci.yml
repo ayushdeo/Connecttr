@@ -35,6 +35,9 @@ jobs:
           cache: npm
           cache-dependency-path: front-end/package-lock.json
       - run: npm ci
+      - run: npx react-scripts test --watchAll=false
+        env:
+          CI: "true"
       # CRA turns lint warnings into errors when CI=true; keep them as warnings for now.
       - run: npm run build
         env:

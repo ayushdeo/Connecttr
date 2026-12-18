@@ -3,6 +3,11 @@
 :80 {
 	root * /srv
 	encode zstd gzip
+	# The API lives on another origin in this setup, hence connect-src https:
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https:; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+	header X-Frame-Options DENY
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy strict-origin-when-cross-origin
 	try_files {path} /index.html
 	file_server
 }

@@ -61,7 +61,7 @@ def test_import_cannot_overwrite_other_orgs_lead(client, db, b_data):
 def test_manual_send_does_not_reuse_other_orgs_lead(client, db, b_data, monkeypatch):
     from app.api import email_hub
     monkeypatch.setattr(email_hub, "send_postmark_email", lambda **kw: {"MessageID": "pm-1"})
-    db.outreach_settings.insert_one({"org_id": b_data["org_a"], "postal_address": "1 Main St",
+    db.outreach_settings.insert_one({"org_id": b_data["org_a"], "outreach_ack_at": __import__("datetime").datetime(2026, 12, 1), "postal_address": "1 Main St",
                                      "senders": [{"name": "A", "email": "a@example.com"}]})
     r = client.post("/emailhub/send", headers=b_data["auth_a"], json={
         "lead_id": "", "campaign_id": "default", "from_email": "a@example.com",

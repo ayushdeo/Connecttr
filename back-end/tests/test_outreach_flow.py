@@ -31,7 +31,7 @@ def org(db, two_orgs, monkeypatch):
         {"id": "raj", "org_id": a, "campaign_id": "cA", "name": "Raj", "role": "Marketing Manager",
          "email": "raj@acme.example.com", "status": "Sent"},
     ])
-    db.outreach_settings.insert_one({"org_id": a, "postal_address": "1 Main St", "booking_url": "https://cal.com/studio/intro",
+    db.outreach_settings.insert_one({"org_id": a, "outreach_ack_at": __import__("datetime").datetime(2026, 12, 1), "postal_address": "1 Main St", "booking_url": "https://cal.com/studio/intro",
                                      "senders": [{"name": "Me", "email": "me@studio.example.com"}]})
     # Maya has follow-ups waiting
     for step, status in ((2, "approved"), (3, "approved")):

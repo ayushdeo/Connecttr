@@ -63,7 +63,7 @@ public class PostmarkEmailSender implements EmailSender {
         }
         payload.put("Headers", headers);
         payload.put("Metadata", Map.of("message_id", m.id(), "step", String.valueOf(m.step())));
-        payload.put("TrackOpens", true);
+        payload.put("TrackOpens", false); // tracking is opt-in; the engine never adds it
 
         HttpRequest request = HttpRequest.newBuilder(URI.create(config.apiUrl()))
                 .timeout(Duration.ofSeconds(30))

@@ -12,7 +12,8 @@ import re
 import uuid
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from app.core.limiter import limiter
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.deps import get_current_user_with_org
@@ -156,13 +157,16 @@ def enroll(body: EnrollIn, current_user: UserInDB = Depends(get_current_user_wit
     if why:
         raise HTTPException(409 if "already" in why else 400, why)
     _check_sender(org_id, body.from_email)
+    if body.steps and ost.subject_problem(body.steps[0].subject):
+        raise HTTPException(400, ost.subject_problem(body.steps[0].subject))
     docs = _create_drafts(current_user, body.campaign_id, lead, body.from_email,
                           [s.model_dump() for s in body.steps], source="manual")
     return {"messages": [_public(d) for d in docs]}
 
 
 @router.post("/generate", status_code=201)
-def generate(body: GenerateIn, current_user: UserInDB = Depends(get_current_user_with_org)):
+@limiter.limit("60/hour")  # up to 10 leads (10+ AI calls) per request
+def generate(request: Request, body: GenerateIn, current_user: UserInDB = Depends(get_current_user_with_org)):
     """AI-write a sequence for each lead and save it as drafts for approval.
     Up to 10 leads per call; the UI sends larger selections in batches."""
     from app.services.sequence_writer import write_sequence  # LLM imports stay off the hot path
@@ -191,6 +195,8 @@ def generate(body: GenerateIn, current_user: UserInDB = Depends(get_current_user
         except Exception as e:  # LLM down or bad output: report per lead, keep going
             skipped.append({"lead_id": lid, "reason": f"AI drafting failed: {str(e)[:150]}"})
             continue
+        if steps:
+            steps[0]["subject"] = ost.strip_fake_thread(steps[0]["subject"]) or "Quick question"
         docs = _create_drafts(current_user, body.campaign_id, lead, body.from_email, steps, source="ai")
         created.append({"lead_id": public_id(lead), "messages": [_public(d) for d in docs]})
     return {"created": created, "skipped": skipped}
@@ -240,6 +246,10 @@ def edit_message(message_id: str, body: EditIn, current_user: UserInDB = Depends
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
     if not changes:
         raise HTTPException(400, "Nothing to change")
+    if "subject" in changes:
+        current = messages_col().find_one({"id": message_id, "org_id": current_user.org_id}) or {}
+        if current.get("step") == 1 and ost.subject_problem(changes["subject"]):
+            raise HTTPException(400, ost.subject_problem(changes["subject"]))
     changes["updated_at"] = datetime.utcnow()
     col = messages_col()
     res = col.update_one({"id": message_id, "org_id": current_user.org_id, "status": {"$in": list(EDITABLE)}},
@@ -262,9 +272,12 @@ def approve(body: IdsIn, current_user: UserInDB = Depends(get_current_user_with_
     if not drafts:
         raise HTTPException(404, "No draft messages with those ids")
     settings = ost.get_settings(org_id)
-    if not settings.get("postal_address", "").strip():
-        # CAN-SPAM: every commercial email carries a postal address and an opt-out
-        raise HTTPException(400, "Add your postal address in Settings → Outreach before approving emails")
+    problem = ost.cold_send_problem(settings)
+    if problem:
+        raise HTTPException(400, problem)
+    for m in drafts:
+        if m["step"] == 1 and ost.subject_problem(m.get("subject", "")):
+            raise HTTPException(400, f"{ost.subject_problem(m['subject'])} (email to {m.get('to_email')})")
 
     approved = 0
     for m in drafts:

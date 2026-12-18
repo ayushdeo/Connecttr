@@ -39,6 +39,9 @@ class SettingsIn(BaseModel):
     booking_url: str | None = Field(default=None, max_length=300)
     company_name: str | None = Field(default=None, max_length=120)
     signature: str | None = Field(default=None, max_length=500)
+    track_engagement: bool | None = None
+    # True: an owner/admin accepts the outreach rules (required for cold email)
+    accept_outreach_rules: bool | None = None
 
     @field_validator("booking_url")
     @classmethod
@@ -63,6 +66,9 @@ def read_settings(current_user: UserInDB = Depends(get_current_user_with_org)):
 @router.put("/outreach/settings")
 def write_settings(body: SettingsIn, current_user: UserInDB = Depends(RoleChecker(["owner", "admin"]))):
     changes = body.model_dump(exclude_none=True)
+    accept = changes.pop("accept_outreach_rules", None)
+    if accept is not None:
+        ost.acknowledge_rules(current_user.org_id, current_user.id, accept)
     if "senders" in changes:
         seen, senders = set(), []
         for s in changes["senders"]:

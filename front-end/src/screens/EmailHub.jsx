@@ -17,6 +17,7 @@ import {
   RefreshCw
 } from "lucide-react";
 import { apiFetch } from "../utils/apiFetch";
+import { useAuth } from "../context/AuthContext";
 
 const CATEGORY_LABEL = {
   meeting: "wants to meet", positive: "is interested", question: "asked a question", objection: "raised an objection",
@@ -163,6 +164,35 @@ const EmailHub = ({ onNavigate }) => {
   const [search, setSearch] = useState("");
 
   const [selectedLead, setSelectedLead] = useState(null);
+  const { user } = useAuth();
+  const isAdmin = ["owner", "admin"].includes((user?.user || user)?.role);
+  const [privacyMsg, setPrivacyMsg] = useState("");
+
+  // Privacy requests from a prospect: export everything held about them, or erase it
+  const exportLead = async () => {
+    setPrivacyMsg("");
+    const r = await apiFetch(`${API}/privacy/leads/${selectedLead.id}/export`);
+    if (!r.ok) { setPrivacyMsg("Export failed. Try again."); return; }
+    const blob = new Blob([JSON.stringify(await r.json(), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `connecttr-${(selectedLead.email || selectedLead.id).replace(/[^a-z0-9.@-]/gi, "_")}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setPrivacyMsg("Export downloaded.");
+  };
+
+  const eraseLead = async () => {
+    const ok = window.confirm(
+      `Delete ${selectedLead.name || "this person"} and everything linked to them (emails, replies, scheduled messages, meetings, events)?\n\n` +
+      "Their email address stays on your do-not-contact list so they aren't found and emailed again. This can't be undone.");
+    if (!ok) return;
+    const r = await apiFetch(`${API}/privacy/leads/${selectedLead.id}`, { method: "DELETE" });
+    if (!r.ok) { setPrivacyMsg("Delete failed. Try again."); return; }
+    setLeads(ls => ls.filter(l => l.id !== selectedLead.id));
+    setSelectedLead(null);
+    setPrivacyMsg("Deleted. Their address is on the do-not-contact list.");
+  };
   const [thread, setThread] = useState([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const threadEndRef = useRef(null);
@@ -500,6 +530,7 @@ const EmailHub = ({ onNavigate }) => {
 
       {/* COLUMN 2: THREAD VIEW */}
       <div className="theme-surface flex-1 flex flex-col bg-midnight-plum/40 relative">
+        <p role="status" className={privacyMsg ? "text-xs text-mist bg-overlay/5 px-6 py-2" : "sr-only"}>{privacyMsg}</p>
         {selectedLead ? (
           <>
             {/* Thread Header */}
@@ -515,6 +546,16 @@ const EmailHub = ({ onNavigate }) => {
                   <span className="flex items-center gap-1.5"><User size={10} /> {selectedLead.role}</span>
                 </div>
               </div>
+              {isAdmin && (
+                <div className="flex items-center gap-1 ml-auto mr-5">
+                  <button type="button" onClick={exportLead} className="text-xs px-2 py-1 rounded-md text-soft-violet hover:text-mist hover:bg-overlay/5">
+                    Export data
+                  </button>
+                  <button type="button" onClick={eraseLead} className="text-xs px-2 py-1 rounded-md text-soft-violet hover:text-rose-600 dark:hover:text-rose-300 hover:bg-overlay/5">
+                    Delete person
+                  </button>
+                </div>
+              )}
               <div className="text-right">
                 <div className="text-xl font-bold bg-gradient-to-br from-royal-amethyst to-soft-violet bg-clip-text text-transparent">
                   {Math.round(selectedLead.score || 0)}

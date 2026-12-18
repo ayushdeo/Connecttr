@@ -1,3 +1,11 @@
-# https://www.robotstxt.org/robotstxt.html
 User-agent: *
-Disallow:
+Allow: /
+Disallow: /dashboard
+Disallow: /campaigns
+Disallow: /outreach
+Disallow: /email-hub
+Disallow: /emailhub
+Disallow: /pipeline
+Disallow: /analytics
+Disallow: /settings
+Disallow: /api/

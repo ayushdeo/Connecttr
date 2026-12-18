@@ -52,6 +52,16 @@ export default function OutreachSettings() {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const setSender = (i, k, v) => set("senders", form.senders.map((s, j) => (j === i ? { ...s, [k]: v } : s)));
 
+  const setRule = async (k, value) => {
+    setMsg("");
+    try {
+      const r = await api.put("/outreach/settings", { [k]: value });
+      setForm(f => ({ ...f, ...r.data }));
+    } catch (e) {
+      setMsg(errMsg(e, "Could not save"));
+    }
+  };
+
   const save = async () => {
     setSaving(true); setMsg("");
     try {
@@ -121,6 +131,39 @@ export default function OutreachSettings() {
         <div role="status" className="text-sm text-mist bg-royal-amethyst/15 border border-royal-amethyst/30 rounded-lg px-3 py-2">{notice}</div>
       )}
       {!canEdit && <p className="text-xs text-soft-violet">Only owners and admins can change these.</p>}
+
+      <fieldset className="border border-overlay/10 rounded-lg p-4 space-y-4">
+        <legend className={labelCls + " px-1"}>Outreach rules</legend>
+        <div className="flex items-start gap-3">
+          <input id="os-ack" type="checkbox" className="mt-1 h-4 w-4 accent-royal-amethyst" disabled={!canEdit}
+            checked={!!form.outreach_ack_at} onChange={e => setRule("accept_outreach_rules", e.target.checked)}
+            aria-describedby="os-ack-help" />
+          <div>
+            <label htmlFor="os-ack" className="text-sm text-mist font-semibold">
+              We accept the <a href="/acceptable-use" target="_blank" rel="noreferrer" className="underline">acceptable use policy</a> for outreach
+            </label>
+            <p id="os-ack-help" className="text-xs text-soft-violet mt-1 leading-relaxed">
+              You confirm that you'll only email people at work about something relevant to their role, that you have a lawful
+              basis to contact them where they are (some countries, such as Canada and Germany, generally need prior consent
+              even for business email), and that you'll honour every opt-out. Cold email stays locked until this is accepted.
+              {form.outreach_ack_at && <> Accepted {new Date(form.outreach_ack_at).toLocaleDateString()}.</>}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <input id="os-track" type="checkbox" className="mt-1 h-4 w-4 accent-royal-amethyst" disabled={!canEdit}
+            checked={!!form.track_engagement} onChange={e => setRule("track_engagement", e.target.checked)}
+            aria-describedby="os-track-help" />
+          <div>
+            <label htmlFor="os-track" className="text-sm text-mist font-semibold">Track opens and clicks</label>
+            <p id="os-track-help" className="text-xs text-soft-violet mt-1 leading-relaxed">
+              Off by default. When on, emails sent through Postmark include a tracking image and tracked links; opens are
+              unreliable and tracking is personal data, so mention it in your own privacy notice. Emails sent from a
+              connected Gmail mailbox are never tracked.
+            </p>
+          </div>
+        </div>
+      </fieldset>
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div>

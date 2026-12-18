@@ -50,7 +50,7 @@ def google(monkeypatch, db, two_orgs):
     db.campaigns.insert_one({"id": "cA", "org_id": a, "name": "A"})
     db.leads.insert_one({"id": "raj", "org_id": a, "campaign_id": "cA", "name": "Raj", "email": "raj@acme.example.com",
                          "status": "New"})
-    db.outreach_settings.insert_one({"org_id": a, "postal_address": "1 Main St", "senders": []})
+    db.outreach_settings.insert_one({"org_id": a, "outreach_ack_at": __import__("datetime").datetime(2026, 12, 1), "postal_address": "1 Main St", "senders": []})
     return {**two_orgs, "a": a, "sent": sent}
 
 

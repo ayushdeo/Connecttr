@@ -7,7 +7,11 @@ const ProtectedRoute = ({ children, roles }) => {
     const location = useLocation();
 
     if (loading) {
-        return <div className="min-h-screen bg-midnight-plum flex items-center justify-center text-mist">Loading...</div>;
+        return (
+            <div role="status" aria-live="polite" className="min-h-screen bg-ink flex items-center justify-center text-soft-violet text-sm">
+                Loading your workspace…
+            </div>
+        );
     }
 
     if (!user) {

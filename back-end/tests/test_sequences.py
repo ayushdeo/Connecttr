@@ -15,7 +15,7 @@ def seq(db, two_orgs):
     db.campaigns.insert_one({"id": "cA", "org_id": two_orgs["org_a"], "name": "A campaign"})
     db.leads.insert_one({"id": "leadA", "org_id": two_orgs["org_a"], "campaign_id": "cA", "name": "Maya",
                          "email": "maya@brightside.example.com", "status": "New"})
-    db.outreach_settings.insert_one({"org_id": two_orgs["org_a"], "postal_address": "1 Main St, Springfield",
+    db.outreach_settings.insert_one({"org_id": two_orgs["org_a"], "outreach_ack_at": __import__("datetime").datetime(2026, 12, 1), "postal_address": "1 Main St, Springfield",
                                      "company_name": "Studio", "senders": [{"name": "Me", "email": "me@studio.example.com"}]})
     return two_orgs
 

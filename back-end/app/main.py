@@ -1,5 +1,6 @@
 # app/main.py
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import os, logging, sys
 
@@ -41,6 +42,9 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # The API only returns JSON plus the small unsubscribe page (inline CSS, one form).
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     
     # HSTS (Production Only)
     # We can detect protocol or env var. Render sets standard headers too.
@@ -55,6 +59,41 @@ FRONTEND_ORIGINS = [
     FRONTEND_ORIGIN.rstrip("/"),
 ]
 ALLOWED_ORIGINS = [o for o in FRONTEND_ORIGINS if o]
+
+
+def _origin_of(url: str) -> str:
+    from urllib.parse import urlsplit
+    parts = urlsplit(url or "")
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+
+
+# Pages the API serves itself (the unsubscribe form) post back to the API's own origin
+TRUSTED_ORIGINS = set(ALLOWED_ORIGINS) | {o for o in [_origin_of(config.BACKEND_PUBLIC_URL)] if o}
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+# --- CSRF: cookie-authenticated writes must come from our own pages ---------------
+# On the Fargate setup cookies are SameSite=None, so a hostile page could make the
+# browser send them with a form post. Browsers always label cross-site requests
+# (Origin / Sec-Fetch-Site); refuse those when the request carries a session.
+@app.middleware("http")
+async def reject_cross_site_writes(request: Request, call_next):
+    if request.method in UNSAFE_METHODS and (
+            request.cookies.get("access_token") or request.cookies.get("refresh_token")):
+        origin = request.headers.get("origin")
+        if (origin and origin.rstrip("/") not in TRUSTED_ORIGINS) or \
+                request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+    return await call_next(request)
+
+
+# --- Unexpected errors: log them, show nothing internal ----------------------------
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    import logging
+    logging.getLogger("nexus").exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse({"detail": "Something went wrong on our side. Please try again in a minute."},
+                        status_code=500)
 
 from starlette.middleware.sessions import SessionMiddleware
 from app.core.config import SECRET_KEY
@@ -94,6 +133,12 @@ app.include_router(outreach_router)
 
 from app.api.mailboxes import router as mailboxes_router
 app.include_router(mailboxes_router)
+
+from app.api.public import router as public_router
+app.include_router(public_router)
+
+from app.api.privacy import router as privacy_router
+app.include_router(privacy_router)
 
 from app.api.meetings import router as meetings_router
 app.include_router(meetings_router)

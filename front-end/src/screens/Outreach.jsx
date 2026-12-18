@@ -53,6 +53,7 @@ export default function Outreach({ onNavigate }) {
   const missing = settings && [
     !settings.senders?.length && "a sender address",
     !settings.postal_address?.trim() && "your postal address",
+    !settings.outreach_ack_at && "an admin's acceptance of the outreach rules",
   ].filter(Boolean);
 
   return (
@@ -74,7 +75,7 @@ export default function Outreach({ onNavigate }) {
         <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-sm">
           <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
           <div className="flex-1">
-            Before emails can go out, add {missing.join(" and ")}. Every cold email carries your postal address and an unsubscribe link.
+            Before emails can go out, Settings → Outreach needs {missing.join(", ")}. Every cold email carries your postal address and an unsubscribe link.
           </div>
           <button onClick={() => onNavigate?.("settings")} className="text-royal-amethyst font-semibold hover:underline whitespace-nowrap">
             Open settings

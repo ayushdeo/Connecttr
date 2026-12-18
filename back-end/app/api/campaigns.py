@@ -2,7 +2,8 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
+from app.core.limiter import limiter
 from pydantic import BaseModel, HttpUrl
 
 from app.services.web_extractor import extract_main_text
@@ -33,7 +34,9 @@ def _campaign_or_404(campaign_id: str, org_id: str) -> dict:
 
 
 @router.post("/{campaign_id}/discover", status_code=202)
+@limiter.limit("10/hour")  # each run makes dozens of paid searches and AI calls
 def campaign_discover(
+    request: Request,
     campaign_id: str,
     current_user: UserInDB = Depends(get_current_user_with_org),
 ):
@@ -139,7 +142,9 @@ class AnalyzeOut(BaseModel):
 
 
 @router.post("/analyze", response_model=AnalyzeOut)
+@limiter.limit("20/hour")
 def analyze(
+    request: Request,
     input: AnalyzeIn,
     current_user: UserInDB = Depends(get_current_user_with_org),
 ):

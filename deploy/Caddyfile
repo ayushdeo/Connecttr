@@ -15,6 +15,11 @@
 		@assets path /static/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		header /index.html Cache-Control "no-cache"
+		# Scripts and fonts only from this origin; images may be Google profile
+		# pictures and company favicons. Inline styles stay allowed (React style props).
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+		header X-Frame-Options DENY
+		header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 		try_files {path} /index.html
 		file_server
 	}

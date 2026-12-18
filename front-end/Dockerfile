@@ -7,7 +7,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 ARG REACT_APP_API_BASE=/api
-ENV REACT_APP_API_BASE=$REACT_APP_API_BASE CI=false GENERATE_SOURCEMAP=false
+# INLINE_RUNTIME_CHUNK=false: no inline <script>, so the CSP can forbid inline scripts
+ENV REACT_APP_API_BASE=$REACT_APP_API_BASE CI=false GENERATE_SOURCEMAP=false INLINE_RUNTIME_CHUNK=false
 RUN npm run build
 
 FROM caddy:2-alpine

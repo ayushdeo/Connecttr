@@ -11,7 +11,8 @@ class PostmarkError(RuntimeError): ...
 def send_postmark_email(*, campaign_id: str, lead_id: str,
                         to_email: str, from_email: str,
                         subject: str, text_body: str,
-                        html_body: str | None = None, extra_headers: list[dict] | None = None) -> dict:
+                        html_body: str | None = None, extra_headers: list[dict] | None = None,
+                        track: bool = False) -> dict:
     if not (POSTMARK_TOKEN and POSTMARK_STREAM and INBOUND_DOMAIN):
         raise PostmarkError("Missing POSTMARK_TOKEN/POSTMARK_BROADCAST/INBOUND_DOMAIN")
 
@@ -30,8 +31,9 @@ def send_postmark_email(*, campaign_id: str, lead_id: str,
             {"Name": "X-Message-UUID", "Value": uuid.uuid4().hex},
             *(extra_headers or []),
         ],
-        "TrackOpens": True,
-        "TrackLinks": "HtmlAndText"
+        # Off unless the org turned tracking on (Settings → Outreach)
+        "TrackOpens": bool(track),
+        "TrackLinks": "HtmlAndText" if track else "None",
     }
     r = requests.post(
         "https://api.postmarkapp.com/email",

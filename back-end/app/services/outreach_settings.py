@@ -4,6 +4,7 @@
 # and the signed unsubscribe links the footer points to.
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime
 
@@ -16,7 +17,37 @@ DEFAULTS = {
     "booking_url": "",      # Cal.com / Calendly link, used in reply drafts
     "company_name": "",
     "signature": "",
+    # Open/click tracking (Postmark only; Gmail sends never carry it). Off unless
+    # an admin turns it on: it is personal data about the recipient.
+    "track_engagement": False,
 }
+
+# A first email may not dress up as a reply or forward (CAN-SPAM: deceptive subject lines)
+_FAKE_THREAD = re.compile(r"^\s*(re|fwd?|fw|aw|wg|tr|rv|sv|vs)\s*(\[\d+\])?\s*:", re.I)
+
+
+def subject_problem(subject: str) -> str | None:
+    if _FAKE_THREAD.match(subject or ""):
+        return "A first email can't start with “Re:” or “Fwd:”: it isn't a reply. Edit the subject line."
+    return None
+
+
+def strip_fake_thread(subject: str) -> str:
+    """For AI drafts: drop a leading Re:/Fwd: the model may have added."""
+    while _FAKE_THREAD.match(subject or ""):
+        subject = _FAKE_THREAD.sub("", subject, count=1).strip()
+    return subject
+
+
+def cold_send_problem(settings: dict) -> str | None:
+    """Why this org can't send cold email yet, or None."""
+    if not (settings.get("postal_address") or "").strip():
+        # CAN-SPAM: every commercial email carries a postal address and an opt-out
+        return "Add your postal address in Settings → Outreach before sending cold email"
+    if not settings.get("outreach_ack_at"):
+        return ("An owner or admin has to accept the outreach rules in Settings → Outreach "
+                "before cold email can be sent")
+    return None
 
 
 def settings_col():
@@ -28,7 +59,19 @@ def get_settings(org_id: str) -> dict:
     out = {k: doc.get(k, v) for k, v in DEFAULTS.items()}
     out["booking_webhook_id"] = doc.get("booking_webhook_id", "")
     out["booking_webhook_secret_set"] = bool(doc.get("booking_webhook_secret"))
+    out["outreach_ack_at"] = doc["outreach_ack_at"].isoformat() + "Z" if doc.get("outreach_ack_at") else None
     return out
+
+
+def acknowledge_rules(org_id: str, user_id: str, accepted: bool) -> None:
+    """Record (or withdraw) an admin's acceptance of the outreach rules
+    (acceptable use policy, lawful basis per recipient)."""
+    if accepted:
+        update = {"$set": {"outreach_ack_at": datetime.utcnow(), "outreach_ack_by": user_id},
+                  "$setOnInsert": {"org_id": org_id}}
+    else:
+        update = {"$unset": {"outreach_ack_at": "", "outreach_ack_by": ""}, "$setOnInsert": {"org_id": org_id}}
+    settings_col().update_one({"org_id": org_id}, update, upsert=True)
 
 
 def save_settings(org_id: str, changes: dict) -> dict:

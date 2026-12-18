@@ -181,8 +181,12 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
     if not lead.get("last_reply_at"):
         # first contact is a cold email: postal address + opt-out, like the sequences
         settings = ost.get_settings(org_id)
-        if not settings.get("postal_address", "").strip():
-            raise HTTPException(400, "Add your postal address in Settings → Outreach before sending cold email")
+        problem = ost.cold_send_problem(settings)
+        if problem:
+            raise HTTPException(400, problem)
+        first_contact = not emails_col.find_one({"org_id": org_id, "lead_id": public_id(lead), "direction": "outbound"})
+        if first_contact and ost.subject_problem(body.draft.get("subject", "")):
+            raise HTTPException(400, ost.subject_problem(body.draft.get("subject", "")))
         unsub = ost.unsubscribe_url(org_id, public_id(lead))
         text_body = f"{text_body.rstrip()}\n{ost.footer(settings, unsub)}"
         headers = [{"Name": "List-Unsubscribe", "Value": f"<{unsub}>"},
@@ -221,6 +225,7 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
             subject=subject,
             text_body=text_body,
             extra_headers=headers,
+            track=bool(ost.get_settings(org_id).get("track_engagement")),
         )
         provider, provider_id = "postmark", resp.get("MessageID")
 
@@ -282,7 +287,8 @@ class ClassifyReq(BaseModel):
     message_id: str
 
 @router.post("/classify-reply")
-def classify_message_reply(body: ClassifyReq, current_user: UserInDB = Depends(get_current_user_with_org)):
+@limiter.limit("120/hour")
+def classify_message_reply(request: Request, body: ClassifyReq, current_user: UserInDB = Depends(get_current_user_with_org)):
     """
     Manually trigger AI classification for a specific inbound message.
     """
@@ -323,7 +329,8 @@ def classify_message_reply(body: ClassifyReq, current_user: UserInDB = Depends(g
 
 # ---- AI answer to a reply (Phase 4)
 @router.post("/messages/{message_id}/reply-draft")
-def make_reply_draft(message_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
+@limiter.limit("120/hour")
+def make_reply_draft(request: Request, message_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
     """(Re)write the AI answer to an inbound reply. The draft waits in the Email Hub for approval."""
     msg = get_emails_collection().find_one({"id": message_id, "org_id": current_user.org_id})
     if not msg or msg.get("direction") != "inbound":

@@ -17,6 +17,9 @@ This folder documents Connecttr as the code stands on 2026-12-05 (commit `468029
 | 9 | [Issues audit](09-issues-audit.md) | Every bug and risk found, ranked, with file:line and how it was confirmed |
 | 10 | [Revamp roadmap](10-revamp-roadmap.md) | The 0 → 100 plan, phase by phase |
 | 11 | [Cheap LLM providers](11-llm-providers.md) | Which provider to plug in, what it costs per campaign, how to switch |
+| 12 | [Search providers](12-search-providers.md) | Serper vs Scrape.do: cost and quality |
+| 13 | [AWS deployment](13-aws-deployment.md) | Lightsail now, Fargate later: setup steps and costs |
+| 14 | [Launch readiness](14-launch-readiness.md) | Data map, outreach law by country, security and accessibility gaps, decisions needed |
 
 ## Older material
 

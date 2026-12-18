@@ -54,6 +54,10 @@ def create_indexes():
     # the reply poller scans recent Gmail threads
     om.create_index([("status", 1), ("thread_id", 1), ("sent_at", -1)])
 
+    # public contact form: deleted 12 months after arrival (privacy policy)
+    cr = get_database()["contact_requests"]
+    cr.create_index("created_at", expireAfterSeconds=365 * 24 * 3600)
+
     # connected Gmail mailboxes: one per address per org
     mb = get_database()["mailboxes"]
     mb.create_index("id", unique=True)

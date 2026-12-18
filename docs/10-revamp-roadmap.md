@@ -85,7 +85,7 @@ Status: surviving a refresh works (tested in the browser on a local backend). Th
 
 - [~] One origin with `SameSite=Lax` cookies (D2): done for the Lightsail deploy (`COOKIE_SAMESITE=lax`); the Fargate stack still uses `None` until it gets a custom domain.
 - [~] Deployment: start on one Lightsail box (Caddy + API + engine, ~$12/month; Terraform in `infra/lightsail`, manual **Deploy to Lightsail** workflow) and move to ECS Fargate (`infra/aws`) when it outgrows it. Both in [13-aws-deployment.md](13-aws-deployment.md); neither applied yet. GitHub Actions runs Python, Java, frontend and Terraform checks. Still to do: Sentry or similar, MongoDB backups.
-- [ ] Data retention + deletion (per lead and per org), privacy policy that matches what the app actually stores, DPA if you sell to EU customers.
+- [~] Launch readiness ([14-launch-readiness.md](14-launch-readiness.md)): per-prospect export and erasure, contact-form TTL, honest public site, draft legal pages, outreach-rules acceptance, tracking opt-in, CSRF origin check, CSP, rate limits on AI endpoints. Still to do: org deletion, retention periods, Art. 14 notice line, legal review, DPA.
 - [ ] Usage limits and costs per org (LLM tokens, searches, sends); billing if you're charging.
 - [ ] Vite migration for the frontend; split `CampaignManager.jsx` and `EmailHub.jsx`.
 
