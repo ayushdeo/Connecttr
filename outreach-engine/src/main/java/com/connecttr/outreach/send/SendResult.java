@@ -6,7 +6,7 @@ package com.connecttr.outreach.send;
  * @param provider     "gmail", "postmark" or "log"
  * @param providerId   the provider's message id
  * @param threadId     Gmail thread id (null for other providers)
- * @param rfcMessageId the Message-ID header we set, so the next step can reply to it
+ * @param rfcMessageId the Message-ID header we set (Gmail and Postmark), so the next step can reply to it
  */
 public record SendResult(String provider, String providerId, String threadId, String rfcMessageId) {
 

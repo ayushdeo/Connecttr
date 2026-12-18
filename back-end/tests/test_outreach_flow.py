@@ -234,3 +234,68 @@ def test_analytics_counts_leads_from_events(client, db, org):
     assert camp["name"] == "Launch photos" and camp["meetings"] == 1
     assert len(s["by_hour"]) == 24 and sum(h["sent"] for h in s["by_hour"]) == 2
     assert client.get("/analytics/summary", headers=org["auth_b"]).json()["totals"]["contacted"] == 1
+
+
+# ---- Postmark threading -------------------------------------------------------
+
+def test_postmark_client_sets_message_id_and_reply_headers(monkeypatch):
+    from app.services import postmark_client as pm
+    seen = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"MessageID": "pm-x"}
+
+    monkeypatch.setattr(pm, "POSTMARK_TOKEN", "t")
+    monkeypatch.setattr(pm, "POSTMARK_STREAM", "s")
+    monkeypatch.setattr(pm, "INBOUND_DOMAIN", "in.example.com")
+    monkeypatch.setattr(pm.requests, "post", lambda url, headers, json, timeout: seen.append(json) or R())
+    kw = dict(campaign_id="c", lead_id="l", to_email="t@x.example", from_email="me@studio.example.com",
+              subject="s", text_body="b")
+    first = pm.send_postmark_email(**kw)
+    h1 = {h["Name"]: h["Value"] for h in seen[0]["Headers"]}
+    assert first["RfcMessageId"] == h1["Message-ID"] and h1["Message-ID"].endswith("@studio.example.com>")
+    assert "In-Reply-To" not in h1 and "References" not in h1
+
+    pm.send_postmark_email(**kw, in_reply_to="<b@x>", references=["<a@x>"])
+    h2 = {h["Name"]: h["Value"] for h in seen[1]["Headers"]}
+    assert h2["In-Reply-To"] == "<b@x>" and h2["References"] == "<a@x> <b@x>"
+
+
+def test_postmark_emails_stay_in_one_conversation(client, db, org, monkeypatch):
+    """First email, then the prospect's reply, then our answer: each points at the one before."""
+    from app.api import email_hub
+    calls = []
+
+    def fake_send(**kw):
+        calls.append(kw)
+        return {"MessageID": f"pm-{len(calls)}", "RfcMessageId": f"<out{len(calls)}@studio.example.com>"}
+    monkeypatch.setattr(email_hub, "send_postmark_email", fake_send)
+
+    def send(subject):
+        r = client.post("/emailhub/send", headers=org["auth_a"], json={
+            "lead_id": "raj", "campaign_id": "cA", "from_email": "me@studio.example.com", "choice": "A",
+            "draft": {"subject": subject, "body": "Hi Raj"}})
+        assert r.status_code == 200, r.text
+
+    send("Launch photos")
+    assert calls[0]["in_reply_to"] is None
+    send("Re: Launch photos")
+    assert calls[1]["in_reply_to"] == "<out1@studio.example.com>"
+
+    payload = {"MailboxHash": "cA.raj", "TextBody": "Sounds good, what does it cost?", "Subject": "Re: Launch photos",
+               "MessageID": "pm-in-9", "Headers": [
+                   {"Name": "Message-ID", "Value": "<raj-1@acme.example.com>"},
+                   {"Name": "References", "Value": "<out1@studio.example.com> <out2@studio.example.com>"}]}
+    assert client.post("/emailhub/webhooks/postmark/inbound", json=payload,
+                       headers=basic("postmark", "a-long-webhook-password")).status_code == 200
+    stored = db.emails.find_one({"provider_msg_id": "pm-in-9"})
+    assert stored["rfc_message_id"] == "<raj-1@acme.example.com>"
+
+    send("Re: Launch photos")
+    assert calls[2]["in_reply_to"] == "<raj-1@acme.example.com>"
+    assert calls[2]["references"] == ["<out1@studio.example.com>", "<out2@studio.example.com>"]
+    last = db.emails.find_one({"provider_msg_id": "pm-3"})
+    assert last["rfc_message_id"] == "<out3@studio.example.com>" and "thread_id" not in last

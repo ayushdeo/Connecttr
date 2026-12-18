@@ -80,31 +80,33 @@ public class OutboundStore {
         update(m, MessageStatus.SENDING, u);
     }
 
-    /** Gmail thread id, our Message-ID and the References chain, so later steps and replies stay in one thread. */
+    /** Our Message-ID, the References chain and (Gmail only) the thread id, so later steps and replies stay in one thread. */
     private static java.util.Map<String, Object> threadFields(OutboundMessage m, SendResult result, ThreadRef thread) {
         java.util.Map<String, Object> f = new java.util.LinkedHashMap<>();
-        if (result.threadId() == null) {
+        if (result.threadId() == null && result.rfcMessageId() == null) {
             return f;
         }
         java.util.List<String> refs = new java.util.ArrayList<>(thread.references());
         if (thread.isReply()) {
             refs.add(thread.inReplyTo());
         }
-        f.put("thread_id", result.threadId());
+        if (result.threadId() != null) {
+            f.put("thread_id", result.threadId()); // left out for Postmark: Python's Gmail lookup keys on it
+        }
         f.put("rfc_message_id", result.rfcMessageId());
         f.put("references", refs.subList(Math.max(0, refs.size() - 10), refs.size()));
         f.put("mailbox_email", m.fromEmail() == null ? null : m.fromEmail().trim().toLowerCase());
         return f;
     }
 
-    /** Thread of the latest earlier step that went out through Gmail, or {@link ThreadRef#NONE}. */
+    /** Thread of the latest earlier step we know the Message-ID of (Gmail or Postmark), or {@link ThreadRef#NONE}. */
     public ThreadRef threadRefFor(OutboundMessage m) {
         if (m.step() <= 1) {
             return ThreadRef.NONE;
         }
         Query q = new Query(where("org_id").is(m.orgId()).and("campaign_id").is(m.campaignId())
                 .and("lead_id").is(m.leadId()).and("status").is(MessageStatus.SENT).and("step").lt(m.step())
-                .and("thread_id").ne(null)).with(Sort.by(Sort.Direction.DESC, "step"));
+                .and("rfc_message_id").ne(null)).with(Sort.by(Sort.Direction.DESC, "step"));
         Document prev = mongo.findOne(q, Document.class, MESSAGES);
         if (prev == null) {
             return ThreadRef.NONE;

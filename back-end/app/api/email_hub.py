@@ -217,6 +217,11 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
                          "mailbox_email": mailbox["email"],
                          "references": [*refs, *([prev["rfc_message_id"]] if prev and prev.get("rfc_message_id") else [])][-10:]}
     else:
+        # Reply to the latest email in this conversation we know the Message-ID of
+        # (an earlier step, or the prospect's own reply)
+        prev = emails_col.find_one({"org_id": org_id, "lead_id": public_id(lead), "provider": "postmark",
+                                    "rfc_message_id": {"$type": "string"}}, sort=[("created_at", -1)])
+        refs = (prev or {}).get("references", [])
         resp = send_postmark_email(
             campaign_id=body.campaign_id,
             lead_id=public_id(lead),
@@ -226,8 +231,12 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
             text_body=text_body,
             extra_headers=headers,
             track=bool(ost.get_settings(org_id).get("track_engagement")),
+            in_reply_to=(prev or {}).get("rfc_message_id"), references=refs,
         )
         provider, provider_id = "postmark", resp.get("MessageID")
+        if resp.get("RfcMessageId"):
+            thread_fields = {"rfc_message_id": resp["RfcMessageId"],
+                             "references": [*refs, *([prev["rfc_message_id"]] if prev else [])][-10:]}
 
     # persist message with performance metadata
     msg = {
@@ -482,9 +491,14 @@ def postmark_inbound(background: BackgroundTasks, payload: Dict[str, Any] = Body
     if not lead:
         log.warning(f"[Webhook] Reply for unknown lead/campaign: {mailbox_hash}")
         return {"ok": True, "status": "orphaned"}
+    # The prospect's Message-ID and References, so our answer threads under their reply
+    hdrs = {(h.get("Name") or "").lower(): h.get("Value") or "" for h in payload.get("Headers") or []
+            if isinstance(h, dict)}
+    rfc_id = (hdrs.get("message-id") or "").strip() or None
+    extra = {"rfc_message_id": rfc_id, "references": hdrs.get("references", "").split()[-10:]} if rfc_id else None
     try:
         ingest_reply(lead, cid, text=text, subject=subj, provider="postmark", provider_msg_id=msg_id,
-                     sender=payload.get("From"), background=background)
+                     sender=payload.get("From"), background=background, extra=extra)
     except Exception as e:
         log.error(f"DB Error in Inbound Webhook: {e}")  # always 200 so Postmark doesn't retry forever
     return {"ok": True}

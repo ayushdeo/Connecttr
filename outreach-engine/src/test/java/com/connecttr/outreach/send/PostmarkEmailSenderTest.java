@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +67,31 @@ class PostmarkEmailSenderTest {
         assertThat(sent.path("ReplyTo").asString()).isEqualTo("r+camp1.lead1@reply.example.com");
         assertThat(sent.path("MessageStream").asString()).isEqualTo("broadcast");
         assertThat(sent.path("Headers").toString()).contains("X-Lead-ID", "lead1", "X-Campaign-ID", "camp1");
+    }
+
+    @Test
+    void followUpRepliesToTheEarlierEmail() throws Exception {
+        var seen = new AtomicReference<String>();
+        var sender = senderReplying(200, "{\"MessageID\":\"pm-2\"}", seen, new AtomicReference<>());
+        var thread = new ThreadRef(null, "<s1@studio.example.com>", List.of("<s0@studio.example.com>"));
+
+        SendResult result = sender.send(message, "maya@brightside.example.com", thread);
+
+        String headers = json.readTree(seen.get()).path("Headers").toString();
+        assertThat(result.rfcMessageId()).matches("<[0-9a-f]{32}@studio\\.example\\.com>");
+        assertThat(result.threadId()).isNull();
+        assertThat(headers).contains("\"Message-ID\"", result.rfcMessageId())
+                .contains("In-Reply-To", "<s1@studio.example.com>")
+                .contains("<s0@studio.example.com> <s1@studio.example.com>");
+    }
+
+    @Test
+    void firstEmailHasNoReplyHeaders() throws Exception {
+        var seen = new AtomicReference<String>();
+        var sender = senderReplying(200, "{\"MessageID\":\"pm-1\"}", seen, new AtomicReference<>());
+        sender.send(message, "maya@brightside.example.com", ThreadRef.NONE);
+        String headers = json.readTree(seen.get()).path("Headers").toString();
+        assertThat(headers).contains("Message-ID").doesNotContain("In-Reply-To", "References");
     }
 
     @Test

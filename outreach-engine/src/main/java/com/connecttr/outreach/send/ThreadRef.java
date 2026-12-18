@@ -3,8 +3,9 @@ package com.connecttr.outreach.send;
 import java.util.List;
 
 /**
- * Where a follow-up belongs: the Gmail thread of the earlier steps and the
- * Message-ID it answers. {@link #NONE} for step 1.
+ * Where a follow-up belongs: the Message-ID it answers and the References chain
+ * (any provider), plus the Gmail thread id when the earlier step went through Gmail.
+ * {@link #NONE} for step 1.
  */
 public record ThreadRef(String threadId, String inReplyTo, List<String> references) {
 

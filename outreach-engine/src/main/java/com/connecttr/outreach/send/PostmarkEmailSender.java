@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import com.connecttr.outreach.config.OutreachProperties;
 import com.connecttr.outreach.model.OutboundMessage;
@@ -56,6 +57,19 @@ public class PostmarkEmailSender implements EmailSender {
                 Map.of("Name", "X-Campaign-ID", "Value", m.campaignId()),
                 Map.of("Name", "X-Lead-ID", "Value", m.leadId()),
                 Map.of("Name", "X-Message-UUID", "Value", m.id())));
+        // Our own Message-ID, so later steps and our replies can point back at this email
+        // with In-Reply-To / References and mail clients keep the conversation together.
+        String from = m.fromEmail() == null ? "" : m.fromEmail().trim();
+        String messageId = "<" + UUID.randomUUID().toString().replace("-", "") + "@"
+                + (from.contains("@") ? from.substring(from.indexOf('@') + 1) : config.inboundDomain()) + ">";
+        headers.add(Map.of("Name", "Message-ID", "Value", messageId));
+        if (thread != null && thread.isReply()) {
+            List<String> refs = new ArrayList<>(thread.references());
+            refs.add(thread.inReplyTo());
+            headers.add(Map.of("Name", "In-Reply-To", "Value", thread.inReplyTo()));
+            headers.add(Map.of("Name", "References",
+                    "Value", String.join(" ", refs.subList(Math.max(0, refs.size() - 10), refs.size()))));
+        }
         if (m.unsubscribeUrl() != null && !m.unsubscribeUrl().isBlank()) {
             // RFC 8058 one-click unsubscribe; Gmail and Yahoo require it for bulk senders
             headers.add(Map.of("Name", "List-Unsubscribe", "Value", "<" + m.unsubscribeUrl() + ">"));
@@ -87,7 +101,7 @@ public class PostmarkEmailSender implements EmailSender {
         String body = response.body() == null ? "" : response.body();
         if (status == 200) {
             JsonNode node = json.readTree(body);
-            return SendResult.of(name(), node.path("MessageID").asString(""));
+            return new SendResult(name(), node.path("MessageID").asString(""), null, messageId);
         }
         // 429 and 5xx are worth retrying; 401/422 (bad token, bad address, inactive recipient) are not
         boolean retryable = status == 429 || status >= 500;
