@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Users, Mail, UserPlus, ShieldAlert, Trash2, Send, RotateCw, X, CheckCircle, AlertCircle } from 'lucide-react';
 import api from '../utils/api'; // Assuming you have an axios wrapper or fetch utility
 import { useAuth } from '../context/AuthContext';
+import OrgControls from './OrgControls';
 
 export default function OrganizationSettings() {
     const { user } = useAuth();
@@ -153,7 +154,7 @@ export default function OrganizationSettings() {
             {/* Header */}
             <div className="mb-8">
                 <h1 className="text-3xl font-bold text-mist mb-2">Organization Settings</h1>
-                <p className="text-soft-violet text-lg">Manage members and invites for your workspace.</p>
+                <p className="text-soft-violet text-lg">Manage members, sending, data and invites for your workspace.</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -201,6 +202,8 @@ export default function OrganizationSettings() {
                             </div>
                         )}
                     </Section>
+
+                    <OrgControls role={user.role} />
                 </div>
 
                 {/* Sidebar Area */}

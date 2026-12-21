@@ -38,6 +38,7 @@ export default function Outreach({ onNavigate }) {
   const [settings, setSettings] = useState(null);
   const [tab, setTab] = useState("queue");
   const [error, setError] = useState("");
+  const [org, setOrg] = useState(null);
 
   useEffect(() => {
     api.get("/campaigns").then(r => {
@@ -45,6 +46,7 @@ export default function Outreach({ onNavigate }) {
       if (!r.data.find(c => c.id === campaignId) && r.data[0]) setCampaignId(r.data[0].id);
     }).catch(() => setError("Could not load campaigns"));
     api.get("/outreach/settings").then(r => setSettings(r.data)).catch(() => {});
+    api.get("/orgs/status").then(r => setOrg(r.data)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -71,6 +73,16 @@ export default function Outreach({ onNavigate }) {
         </select>
       </div>
 
+      {(org?.sending_paused || org?.delete_after) && (
+        <div className="flex items-start gap-3 p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-sm">
+          <AlertTriangle size={18} className="text-rose-600 dark:text-rose-300 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            {org.delete_after
+              ? <>This organization is scheduled for deletion on {new Date(org.delete_after).toLocaleDateString()}, so cold email is off.</>
+              : <><strong>Cold email is paused.</strong> {org.sending_paused.reason} Approved emails wait until an owner or admin resumes it on the Organization page.</>}
+          </div>
+        </div>
+      )}
       {missing?.length > 0 && (
         <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-sm">
           <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />

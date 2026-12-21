@@ -41,7 +41,7 @@ services:
     mem_limit: 640m
 
   # Optional: MongoDB on the box instead of Atlas. `docker compose --profile localdb up -d`
-  # and set MONGO_URI=mongodb://mongo:27017 in .env. Back it up yourself (scripts in docs).
+  # and set MONGO_URI=mongodb://mongo:27017 in .env. backup.sh covers it too.
   mongo:
     profiles: ["localdb"]
     image: mongo:7

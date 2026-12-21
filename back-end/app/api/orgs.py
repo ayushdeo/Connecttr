@@ -141,7 +141,7 @@ def remove_member(
 
     # Soft delete or hard delete or just unassign org?
     # Unassign org -> user becomes orphaned.
-    users_coll.update_one({"_id": oid}, {"$unset": {"org_id": "", "role": ""}, "$set": {"is_active": False}})
+    users_coll.update_one({"_id": oid}, {"$unset": {"org_id": "", "role": ""}, "$set": {"is_active": False, "removed_at": datetime.utcnow()}})
     return {"ok": True}
 
 # --- Invites ---

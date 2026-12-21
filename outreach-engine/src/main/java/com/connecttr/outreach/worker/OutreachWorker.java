@@ -20,6 +20,7 @@ import com.connecttr.outreach.send.SendException;
 import com.connecttr.outreach.send.SendResult;
 import com.connecttr.outreach.send.ThreadRef;
 import com.connecttr.outreach.store.MailboxQuota;
+import com.connecttr.outreach.store.OrgGate;
 import com.connecttr.outreach.store.OutboundStore;
 
 /**
@@ -27,25 +28,28 @@ import com.connecttr.outreach.store.OutboundStore;
  * claim and send due messages one by one, up to {@code batchSize}.
  *
  * <p>Order of checks for each message: the lead still wants email (stop rules),
- * the address is usable, the mailbox has room today, then send. Anything that
- * can't go now is put back with a later {@code send_after}.
+ * the address is usable, the organization isn't paused and is under its daily
+ * limit, the mailbox has room today, then send. Anything that can't go now is put back with a later {@code send_after}.
  */
 @Component
 public class OutreachWorker {
 
     private static final Logger log = LoggerFactory.getLogger(OutreachWorker.class);
     static final Duration NEEDS_USER_WAIT = Duration.ofHours(6);
+    static final Duration PAUSED_WAIT = Duration.ofMinutes(30);
 
     private final OutboundStore store;
     private final MailboxQuota quota;
+    private final OrgGate orgs;
     private final EmailSender sender;
     private final OutreachProperties props;
     private final Clock clock;
 
-    public OutreachWorker(OutboundStore store, MailboxQuota quota, EmailSender sender, OutreachProperties props,
-                          Clock clock) {
+    public OutreachWorker(OutboundStore store, MailboxQuota quota, OrgGate orgs, EmailSender sender,
+                          OutreachProperties props, Clock clock) {
         this.store = store;
         this.quota = quota;
+        this.orgs = orgs;
         this.sender = sender;
         this.props = props;
         this.clock = clock;
@@ -53,10 +57,17 @@ public class OutreachWorker {
 
     @Scheduled(fixedDelayString = "${outreach.poll-interval:30s}", initialDelayString = "5s")
     public void poll() {
+        String error = null;
         try {
             runOnce();
         } catch (RuntimeException e) {
             log.error("outreach poll failed", e); // keep the scheduler alive; next poll retries
+            error = e.getClass().getSimpleName(); // the message may hold an address; the log has it
+        }
+        try {
+            orgs.heartbeat(clock.instant(), error);
+        } catch (RuntimeException e) {
+            log.warn("could not write the heartbeat: {}", e.toString());
         }
     }
 
@@ -98,9 +109,21 @@ public class OutreachWorker {
             return;
         }
 
+        String hold = orgs.holdReason(m.orgId());
+        if (hold != null) {
+            store.reschedule(m, now.plus(PAUSED_WAIT), hold, false);
+            return;
+        }
+
         LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        Instant tomorrow = today.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).plus(jitter(m));
+        int orgCap = orgs.dailyCap(m.orgId(), props.orgDailyCap());
+        if (!orgs.tryAcquire(m.orgId(), today, orgCap)) {
+            store.reschedule(m, tomorrow, "organization's daily limit of " + orgCap + " reached", false);
+            return;
+        }
         if (!quota.tryAcquire(m.orgId(), m.fromEmail(), today, props.dailyCap())) {
-            Instant tomorrow = today.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).plus(jitter(m));
+            orgs.release(m.orgId(), today);
             store.reschedule(m, tomorrow, "daily cap of " + props.dailyCap() + " reached for " + m.fromEmail(), false);
             return;
         }
@@ -115,6 +138,7 @@ public class OutreachWorker {
             log.info("sent step {} to lead {} via {}", m.step(), m.leadId(), result.provider());
         } catch (SendException e) {
             quota.release(m.orgId(), m.fromEmail(), today);
+            orgs.release(m.orgId(), today);
             if (e.needsUser()) {
                 // mailbox access expired: hold the message until the user reconnects, don't burn attempts
                 store.reschedule(m, now.plus(NEEDS_USER_WAIT), e.getMessage(), false);

@@ -135,6 +135,13 @@ def create_indexes():
     db["events"].create_index([("org_id", 1), ("campaign_id", 1), ("type", 1)])
     db["events"].create_index([("org_id", 1), ("dedupe_key", 1)], unique=True,
                               partialFilterExpression={"dedupe_key": {"$type": "string"}})
+    # daily maintenance: expired sessions, old events and audit rows, error groups
+    db["sessions"].create_index("refresh_token_hash")
+    db["sessions"].create_index("expires_at")
+    db["events"].create_index("at")
+    db["audit_logs"].create_index("timestamp")
+    db["org_usage"].create_index("created_at")
+    db["error_reports"].create_index("alerted_at")
     db["emails"].create_index([("org_id", 1), ("direction", 1), ("created_at", -1)])
     print(" Outreach, meetings and events indexes created.")
 

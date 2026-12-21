@@ -1,7 +1,7 @@
 from fastapi import Depends, HTTPException, status, Request
 from jose import jwt, JWTError
 from app.models.user_model import UserInDB
-from app.core.security import SECRET_KEY, ALGORITHM
+from app.core.security import JWT_KEY, ALGORITHM
 from typing import List, Optional
 
 
@@ -37,7 +37,7 @@ async def get_current_user(request: Request) -> UserInDB:
         )
     
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, JWT_KEY, algorithms=[ALGORITHM])
         user_id: str = payload.get("sub")
         if user_id is None:
             raise HTTPException(status_code=401, detail="Invalid token")

@@ -12,6 +12,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param lease         how long a claimed message stays reserved for this worker
  * @param maxAttempts   send attempts before a message is marked failed
  * @param dailyCap      sends per mailbox (org + from address) per UTC day
+ * @param orgDailyCap   sends per organization per UTC day, across mailboxes (ORG_DAILY_SENDS,
+ *                      the same variable the Python API reads); 0 stops sequences
  * @param sender        "gmail" (default: send from connected Gmail mailboxes, dry-run log
  *                      for any other address), "log" (dry run only) or "postmark"
  * @param workerId      name written on claimed messages; defaults to the host name
@@ -27,6 +29,7 @@ public record OutreachProperties(
         Duration lease,
         int maxAttempts,
         int dailyCap,
+        int orgDailyCap,
         String sender,
         String workerId,
         Postmark postmark,

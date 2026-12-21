@@ -37,3 +37,4 @@ infra/**/.terraform/
 *.tfstate.*
 *.tfvars
 infra/aws/backend.tf
+deploy/backup.env

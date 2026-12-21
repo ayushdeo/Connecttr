@@ -245,18 +245,21 @@ def enrich_leads_with_email(leads: list, max_to_enrich: int = 50):
         if company_domain and not _is_social_url(f"https://{company_domain}"):
             email = _hunter_lookup(first, last, company_domain)
             if email:
+                lead["email_source"] = "hunter"
                 hunter_hits += 1
 
         # 2. Scrape portfolio URL (photographers/freelancers share their site in posts)
         if not email and portfolio:
             email = _scrape_for_email(portfolio)
             if email:
+                lead.update(email_source="public_page", email_source_url=portfolio)
                 scrape_hits += 1
 
         # 3. Scrape source URL if it's not a social wall
         if not email and not _is_social_url(src):
             email = _scrape_for_email(src)
             if email:
+                lead.update(email_source="public_page", email_source_url=src)
                 scrape_hits += 1
 
         # 4. Synthesise from name + company domain (MX-validated)
@@ -269,6 +272,7 @@ def enrich_leads_with_email(leads: list, max_to_enrich: int = 50):
                     lead["email_candidates"] = cands
                     lead["status"] = "Guessed"
                     lead["email_verified"] = False
+                    lead["email_source"] = "pattern"
                     synth_hits += 1
 
         if email:

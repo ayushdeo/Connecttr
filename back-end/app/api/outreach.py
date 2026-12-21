@@ -40,14 +40,16 @@ class SettingsIn(BaseModel):
     company_name: str | None = Field(default=None, max_length=120)
     signature: str | None = Field(default=None, max_length=500)
     track_engagement: bool | None = None
+    source_notice: bool | None = None
+    privacy_url: str | None = Field(default=None, max_length=300)
     # True: an owner/admin accepts the outreach rules (required for cold email)
     accept_outreach_rules: bool | None = None
 
-    @field_validator("booking_url")
+    @field_validator("booking_url", "privacy_url")
     @classmethod
     def _url(cls, v: str | None) -> str | None:
-        if v and not v.strip().startswith("https://"):
-            raise ValueError("booking link must start with https://")
+        if v and (not v.strip().startswith("https://") or len(v.split()) != 1):
+            raise ValueError("links must start with https://")
         return v.strip() if v else v
 
 
@@ -124,8 +126,15 @@ def _lead_for(token: str) -> tuple[str, dict] | None:
     return (org_id, lead) if lead else None
 
 
+def _already_deleted() -> HTMLResponse:
+    # a genuine link whose prospect was erased or expired
+    return _page("Nothing left to unsubscribe", "This sender's record of you has already been deleted from Connecttr.")
+
+
 @router.get("/u/{token}", include_in_schema=False)
 def unsubscribe_page(token: str):
+    if ost.parse_unsubscribe_token(token) and not _lead_for(token):
+        return _already_deleted()
     if not _lead_for(token):
         return _page("Link not valid", "This unsubscribe link is broken or expired. Reply to the email and ask to be removed.")
     # A GET must not unsubscribe: link scanners open every URL in an email.
@@ -137,6 +146,8 @@ def unsubscribe_page(token: str):
 def unsubscribe(request: Request, token: str):
     """Form button and RFC 8058 one-click (List-Unsubscribe-Post) both land here."""
     found = _lead_for(token)
+    if not found and ost.parse_unsubscribe_token(token):
+        return _already_deleted()
     if not found:
         return _page("Link not valid", "This unsubscribe link is broken or expired.")
     org_id, lead = found

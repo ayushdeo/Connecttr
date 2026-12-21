@@ -56,7 +56,9 @@ export default function OutreachSettings() {
     setMsg("");
     try {
       const r = await api.put("/outreach/settings", { [k]: value });
-      setForm(f => ({ ...f, ...r.data }));
+      // only the rules: the rest of the form may hold edits that aren't saved yet
+      const { outreach_ack_at, track_engagement, source_notice } = r.data;
+      setForm(f => ({ ...f, outreach_ack_at, track_engagement, source_notice }));
     } catch (e) {
       setMsg(errMsg(e, "Could not save"));
     }
@@ -67,7 +69,7 @@ export default function OutreachSettings() {
     try {
       const r = await api.put("/outreach/settings", {
         company_name: form.company_name, postal_address: form.postal_address, signature: form.signature,
-        booking_url: form.booking_url || "", senders: form.senders.filter(s => s.email?.trim()),
+        booking_url: form.booking_url || "", privacy_url: form.privacy_url || "", senders: form.senders.filter(s => s.email?.trim()),
       });
       setForm(f => ({ ...f, ...r.data }));
       setMsg("Saved.");
@@ -135,7 +137,7 @@ export default function OutreachSettings() {
       <fieldset className="border border-overlay/10 rounded-lg p-4 space-y-4">
         <legend className={labelCls + " px-1"}>Outreach rules</legend>
         <div className="flex items-start gap-3">
-          <input id="os-ack" type="checkbox" className="mt-1 h-4 w-4 accent-royal-amethyst" disabled={!canEdit}
+          <input id="os-ack" type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-royal-amethyst" disabled={!canEdit}
             checked={!!form.outreach_ack_at} onChange={e => setRule("accept_outreach_rules", e.target.checked)}
             aria-describedby="os-ack-help" />
           <div>
@@ -151,7 +153,7 @@ export default function OutreachSettings() {
           </div>
         </div>
         <div className="flex items-start gap-3">
-          <input id="os-track" type="checkbox" className="mt-1 h-4 w-4 accent-royal-amethyst" disabled={!canEdit}
+          <input id="os-track" type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-royal-amethyst" disabled={!canEdit}
             checked={!!form.track_engagement} onChange={e => setRule("track_engagement", e.target.checked)}
             aria-describedby="os-track-help" />
           <div>
@@ -161,6 +163,21 @@ export default function OutreachSettings() {
               unreliable and tracking is personal data, so mention it in your own privacy notice. Emails sent from a
               connected Gmail mailbox are never tracked.
             </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <input id="os-source" type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-royal-amethyst" disabled={!canEdit}
+            checked={form.source_notice !== false} onChange={e => setRule("source_notice", e.target.checked)}
+            aria-describedby="os-source-help" />
+          <div className="flex-1">
+            <label htmlFor="os-source" className="text-sm text-mist font-semibold">Say where we found their address</label>
+            <p id="os-source-help" className="text-xs text-soft-violet mt-1 leading-relaxed">
+              Adds one line to the footer of cold emails, for example “We found your work address on acme.com.” EU and UK law
+              (GDPR Article 14) requires telling people this, along with a fuller privacy notice. Keep it on if you email anyone there.
+            </p>
+            <label className={labelCls + " mt-3"} htmlFor="os-privacy">Link to your privacy notice (optional)</label>
+            <input id="os-privacy" type="url" className={input} disabled={!canEdit} value={form.privacy_url || ""}
+              onChange={e => set("privacy_url", e.target.value)} placeholder="https://yourdomain.com/privacy" />
           </div>
         </div>
       </fieldset>

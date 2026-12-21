@@ -3,6 +3,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import os, logging, sys
+from contextlib import asynccontextmanager
 
 # Load .env and settings before any module that reads os.environ at import.
 from app.core import config
@@ -20,6 +21,12 @@ for _noisy in ("urllib3", "httpcore", "httpx", "botocore", "boto3", "pymongo", "
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 logging.getLogger("nexus").setLevel(config.LOG_LEVEL)
 
+from app.services import error_alerts, maintenance
+error_alerts.install()
+if config.IS_PROD and not (os.getenv("JWT_KEY") and os.getenv("UNSUBSCRIBE_KEY")):
+    logging.getLogger("nexus").warning("JWT_KEY / UNSUBSCRIBE_KEY not set: both are derived from SECRET_KEY, so "
+                                       "changing SECRET_KEY will break unsubscribe links in emails already sent")
+
 FRONTEND_ORIGIN = config.FRONTEND_ORIGIN
 
 
@@ -31,7 +38,14 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from app.core.limiter import limiter
 
-app = FastAPI(title="Connecttr Backend")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    maintenance.start()
+    yield
+
+
+app = FastAPI(title="Connecttr Backend", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -90,18 +104,18 @@ async def reject_cross_site_writes(request: Request, call_next):
 # --- Unexpected errors: log them, show nothing internal ----------------------------
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
-    import logging
-    logging.getLogger("nexus").exception("Unhandled error on %s %s", request.method, request.url.path)
+    # the route's pattern, not the real path: ids and tokens in it stay out of alerts
+    route = getattr(request.scope.get("route"), "path", "unknown route")
+    logging.getLogger("nexus").error("Unhandled error on %s %s", request.method, route, exc_info=exc)
     return JSONResponse({"detail": "Something went wrong on our side. Please try again in a minute."},
                         status_code=500)
 
 from starlette.middleware.sessions import SessionMiddleware
-from app.core.config import SECRET_KEY
 
 # Ensure SessionMiddleware is secure
 app.add_middleware(
     SessionMiddleware,
-    secret_key=SECRET_KEY,
+    secret_key=config.OAUTH_SESSION_KEY,
     https_only=config.IS_PROD,  # HTTPS-only outside local dev
     same_site="lax",     # or "none" if cross-site, but usually 'lax' is safer for top-level nav unless specific cross-site needs
     max_age=3600
@@ -151,6 +165,9 @@ app.include_router(auth_router)
 
 from app.api.orgs import router as orgs_router
 app.include_router(orgs_router)
+
+from app.api.org_lifecycle import router as org_lifecycle_router
+app.include_router(org_lifecycle_router)
 
 
 from app.api.pipeline import router as pipeline_router

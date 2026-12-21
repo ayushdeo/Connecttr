@@ -31,6 +31,7 @@ import com.connecttr.outreach.send.SendException;
 import com.connecttr.outreach.send.SendResult;
 import com.connecttr.outreach.send.ThreadRef;
 import com.connecttr.outreach.store.MailboxQuota;
+import com.connecttr.outreach.store.OrgGate;
 import com.connecttr.outreach.store.OutboundStore;
 import com.mongodb.client.MongoClients;
 
@@ -46,6 +47,7 @@ class OutreachWorkerIntegrationTest {
     private MongoTemplate mongo;
     private OutboundStore store;
     private MailboxQuota quota;
+    private OrgGate orgs;
     private FakeSender sender;
 
     @BeforeEach
@@ -55,14 +57,15 @@ class OutreachWorkerIntegrationTest {
         store = new OutboundStore(mongo);
         store.ensureIndexes();
         quota = new MailboxQuota(mongo);
+        orgs = new OrgGate(mongo);
         sender = new FakeSender();
         lead("lead1", "maya@brightside.example.com");
     }
 
     private OutreachWorker worker(int dailyCap) {
-        var props = new OutreachProperties(Duration.ofSeconds(30), 20, Duration.ofMinutes(5), 3, dailyCap, "log",
+        var props = new OutreachProperties(Duration.ofSeconds(30), 20, Duration.ofMinutes(5), 3, dailyCap, 1000, "log",
                 "test-worker", null, null, null, null);
-        return new OutreachWorker(store, quota, sender, props, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new OutreachWorker(store, quota, orgs, sender, props, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private void lead(String id, String email) {
@@ -156,6 +159,84 @@ class OutreachWorkerIntegrationTest {
         assertThat(waiting.getDate("send_after").toInstant()).isAfterOrEqualTo(Instant.parse("2026-12-15T00:00:00Z"));
         assertThat(waiting.getInteger("attempts")).isZero(); // waiting for the cap isn't a failed attempt
         assertThat(quota.used("orgA", "ME@studio.example.com", NOW.atZone(ZoneOffset.UTC).toLocalDate())).isEqualTo(2);
+    }
+
+    /** A message and lead for a real organization document. */
+    private String orgMessage(String id, Document orgFields) {
+        var orgId = new org.bson.types.ObjectId();
+        mongo.insert(new Document(orgFields).append("_id", orgId), OrgGate.ORGS);
+        addOrgMessage(id, orgId.toHexString(), "me@studio.example.com");
+        return orgId.toHexString();
+    }
+
+    private void addOrgMessage(String id, String orgId, String from) {
+        mongo.insert(new Document("id", "l-" + id).append("org_id", orgId).append("email", id + "@example.com")
+                .append("status", "New"), OutboundStore.LEADS);
+        mongo.insert(new Document("id", id).append("org_id", orgId).append("campaign_id", "c").append("lead_id", "l-" + id)
+                .append("step", 1).append("delay_days", 0).append("from_email", from).append("subject", "Hi")
+                .append("body", "Hello").append("status", MessageStatus.APPROVED)
+                .append("send_after", Date.from(NOW.minusSeconds(60))).append("attempts", 0), OutboundStore.MESSAGES);
+    }
+
+    @Test
+    void pausedOrClosingOrganizationsWaitWithoutLosingAttempts() {
+        String paused = orgMessage("p1", new Document("sending_paused", new Document("reason", "bounces")));
+        orgMessage("d1", new Document("delete_after", Date.from(NOW.plus(Duration.ofDays(7)))));
+
+        worker(30).runOnce();
+
+        assertThat(sender.sent).isEmpty();
+        for (String id : List.of("p1", "d1")) {
+            assertThat(msg(id).getString("status")).isEqualTo(MessageStatus.APPROVED);
+            assertThat(msg(id).getInteger("attempts")).isZero();
+            assertThat(msg(id).getDate("send_after").toInstant()).isAfter(NOW);
+        }
+        assertThat(orgs.used(paused, NOW.atZone(ZoneOffset.UTC).toLocalDate())).isZero();
+
+        // resumed: it goes out on the next due poll
+        mongo.updateFirst(new Query(where("_id").is(new org.bson.types.ObjectId(paused))),
+                new org.springframework.data.mongodb.core.query.Update().unset("sending_paused"), OrgGate.ORGS);
+        mongo.updateFirst(new Query(where("id").is("p1")), new org.springframework.data.mongodb.core.query.Update()
+                .set("send_after", Date.from(NOW.minusSeconds(1))), OutboundStore.MESSAGES);
+        worker(30).runOnce();
+        assertThat(sender.sent).containsExactly("p1->p1@example.com");
+    }
+
+    @Test
+    void organizationLimitCoversAllItsMailboxes() {
+        String orgId = orgMessage("o1", new Document("limits", new Document("sends", 2)));
+        addOrgMessage("o2", orgId, "second@studio.example.com");
+        addOrgMessage("o3", orgId, "third@studio.example.com");
+
+        worker(30).runOnce();
+
+        assertThat(sender.sent).hasSize(2);
+        assertThat(msg("o3").getString("last_error")).contains("daily limit of 2");
+        assertThat(msg("o3").getDate("send_after").toInstant()).isAfterOrEqualTo(Instant.parse("2026-12-15T00:00:00Z"));
+        assertThat(orgs.used(orgId, NOW.atZone(ZoneOffset.UTC).toLocalDate())).isEqualTo(2);
+    }
+
+    @Test
+    void failedAndMailboxCappedSendsDontUseTheOrganizationLimit() {
+        var day = NOW.atZone(ZoneOffset.UTC).toLocalDate();
+        String orgId = orgMessage("f1", new Document("name", "Org"));
+        worker(1).runOnce(); // takes the mailbox's only slot
+        addOrgMessage("f2", orgId, "me@studio.example.com");
+        worker(1).runOnce();
+        assertThat(orgs.used(orgId, day)).isEqualTo(1);
+
+        sender.failWith = new SendException("down", true);
+        addOrgMessage("f3", orgId, "other@studio.example.com");
+        worker(30).runOnce();
+        assertThat(orgs.used(orgId, day)).isEqualTo(1);
+    }
+
+    @Test
+    void everyPollLeavesAHeartbeat() {
+        worker(30).poll();
+        Document beat = mongo.findById("engine", Document.class, OrgGate.STATUS);
+        assertThat(beat.getDate("at").toInstant()).isEqualTo(NOW);
+        assertThat(beat.get("error")).isNull();
     }
 
     @Test

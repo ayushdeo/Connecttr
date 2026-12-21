@@ -16,7 +16,7 @@ export const SITE = {
   privacyEmail: null,
   securityEmail: null,
   // Date the legal drafts were last edited (update on every change)
-  legalUpdated: "2026-12-17",
+  legalUpdated: "2026-12-21",
   // Access model while pricing is undecided
   access: "invite-only early access",
 };

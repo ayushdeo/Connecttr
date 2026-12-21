@@ -20,6 +20,7 @@ from app.core.deps import get_current_user_with_org
 from app.core.tenancy import find_campaign, find_lead, get_lead_or_404, public_id
 from app.db import get_audit_collection, get_database
 from app.models.user_model import UserInDB
+from app.services import org_limits
 from app.services import outreach_settings as ost
 from app.services.suppression import is_suppressed
 
@@ -176,6 +177,7 @@ def generate(request: Request, body: GenerateIn, current_user: UserInDB = Depend
     if not camp:
         raise HTTPException(404, "Campaign not found")
     _check_sender(org_id, body.from_email)
+    org_limits.refuse_if_closing(org_id)
     settings = ost.get_settings(org_id)
     brief = dict(camp.get("brief") or {})
 
@@ -188,6 +190,11 @@ def generate(request: Request, body: GenerateIn, current_user: UserInDB = Depend
         why = _refusal(lead, org_id, body.campaign_id)
         if why:
             skipped.append({"lead_id": lid, "reason": why})
+            continue
+        try:
+            org_limits.take(org_id, "ai")
+        except HTTPException as e:  # daily AI limit: report it, keep what was written so far
+            skipped.append({"lead_id": lid, "reason": e.detail})
             continue
         try:
             steps = write_sequence(brief, lead, steps=body.steps, signature=settings.get("signature", ""),
@@ -272,7 +279,7 @@ def approve(body: IdsIn, current_user: UserInDB = Depends(get_current_user_with_
     if not drafts:
         raise HTTPException(404, "No draft messages with those ids")
     settings = ost.get_settings(org_id)
-    problem = ost.cold_send_problem(settings)
+    problem = org_limits.sending_problem(org_id) or ost.cold_send_problem(settings)
     if problem:
         raise HTTPException(400, problem)
     for m in drafts:
@@ -294,11 +301,13 @@ def approve(body: IdsIn, current_user: UserInDB = Depends(get_current_user_with_
             if prev and prev.get("sent_at"):
                 send_after = prev["sent_at"] + timedelta(days=m.get("delay_days", 0))
         unsub = ost.unsubscribe_url(org_id, m["lead_id"])
+        # the source on the lead describes the lead's own address, not one typed over it
+        same = (m.get("to_email") or "").lower() == (lead.get("email") or "").lower()
         col.update_one({"_id": m["_id"], "status": "draft"},
                        {"$set": {"status": "approved", "send_after": send_after, "approved_by": current_user.id,
                                  "approved_at": now, "updated_at": now,
                                  # the engine appends the footer and sets List-Unsubscribe headers
-                                 "unsubscribe_url": unsub, "footer": ost.footer(settings, unsub)}})
+                                 "unsubscribe_url": unsub, "footer": ost.footer(settings, unsub, lead if same else None)}})
         approved += 1
     _audit(current_user, "sequence_approve", "outbound_messages", count=approved)
     return {"approved": approved, "skipped": len(drafts) - approved}

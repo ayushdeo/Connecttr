@@ -5,9 +5,10 @@ from passlib.context import CryptContext
 import os
 
 # Configuration
-from app.core.config import SECRET_KEY  # validated at startup in prod
+from app.core.config import ACCESS_COOKIE_MAX_AGE, JWT_KEY
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30 * 24 * 60  # 30 days for MVP
+# Same life as its cookie; the browser renews it with the refresh token
+ACCESS_TOKEN_EXPIRE_MINUTES = ACCESS_COOKIE_MAX_AGE // 60
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -24,5 +25,5 @@ def create_access_token(subject: Union[str, Any], expires_delta: timedelta = Non
         expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     
     to_encode = {"exp": expire, "sub": str(subject)}
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    encoded_jwt = jwt.encode(to_encode, JWT_KEY, algorithm=ALGORITHM)
     return encoded_jwt

@@ -26,6 +26,8 @@ outreach:
   lease: 5m
   max-attempts: 3
   daily-cap: 30
+  # all mailboxes of one organization together; the Python API reads the same variable
+  org-daily-cap: ${ORG_DAILY_SENDS:200}
   # gmail = send from mailboxes users connected in Settings (default; any other
   #         from address is only logged); log = dry run only; postmark = Postmark
   sender: gmail

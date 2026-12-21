@@ -10,7 +10,7 @@ from app.services.web_extractor import extract_main_text
 from app.services.company_analyzer import analyze_company_brief
 from app.services.llm_client import LLMConfigError, LLMHTTPError
 from app.services.llm import LLMOutputError
-from app.services import discovery_jobs
+from app.services import discovery_jobs, org_limits
 from app.services.email_service import upsert_leads_to_hub
 from app.api.campaign_store import get_campaign_by_id
 from app.core.deps import get_current_user_with_org
@@ -43,6 +43,10 @@ def campaign_discover(
     camp = _campaign_or_404(campaign_id, current_user.org_id)
     if not (camp.get("brief") or {}).get("search_queries") and not (camp.get("brief") or {}).get("services"):
         raise HTTPException(400, "This campaign has no brief yet. Analyze a website first.")
+    org_limits.refuse_if_closing(current_user.org_id)
+    running = discovery_jobs.public_job(discovery_jobs.latest_job(campaign_id, current_user.org_id))
+    if not running or running["status"] not in ("queued", "running"):  # a second click costs nothing
+        org_limits.take(current_user.org_id, "discoveries")
     job = discovery_jobs.start_discovery(camp, current_user.org_id, current_user.id)
     return {"job": job}
 
@@ -148,6 +152,7 @@ def analyze(
     input: AnalyzeIn,
     current_user: UserInDB = Depends(get_current_user_with_org),
 ):
+    org_limits.take(current_user.org_id, "ai")
     text_source = ""
     mode = "prompt"
 

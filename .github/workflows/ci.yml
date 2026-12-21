@@ -58,6 +58,14 @@ jobs:
       # Unit tests plus the MongoDB integration tests (Testcontainers uses the runner's Docker)
       - run: mvn -B verify
 
+  # Dump, encrypt, restore and compare against a real MongoDB
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning -x -P deploy deploy/backup.sh deploy/restore.sh deploy/test-backup.sh
+      - run: bash deploy/test-backup.sh
+
   terraform:
     runs-on: ubuntu-latest
     strategy:

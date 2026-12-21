@@ -85,6 +85,8 @@ variable "api_secret_names" {
   default = [
     "MONGO_URI",
     "SECRET_KEY",
+    "JWT_KEY",
+    "UNSUBSCRIBE_KEY",
     "API_SECRET",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",

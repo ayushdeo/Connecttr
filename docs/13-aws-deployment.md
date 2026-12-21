@@ -71,7 +71,14 @@ session cookies are `SameSite=Lax`.
    ssh ubuntu@<ip> 'chmod 600 /opt/connecttr/.env && nano /opt/connecttr/.env'
    ```
    Fill in every value. Generate `MAILBOX_TOKEN_KEY` once and keep a copy somewhere
-   safe: if it changes, every connected mailbox has to reconnect.
+   safe: if it changes, every connected mailbox has to reconnect. Give `JWT_KEY` and
+   `UNSUBSCRIBE_KEY` their own values too, so one leaked key can't do every job.
+
+   Backups have their own file, which the app's containers never see:
+   ```bash
+   scp deploy/backup.env.example ubuntu@<ip>:/opt/connecttr/backup.env
+   ssh ubuntu@<ip> 'chmod 600 /opt/connecttr/backup.env && nano /opt/connecttr/backup.env'
+   ```
 7. **GitHub.** Repository variable `LIGHTSAIL_HOST` = the static IP; repository secret
    `LIGHTSAIL_SSH_KEY` = the contents of `connecttr-deploy` (the private key). Create a
    `production` environment if you want a required reviewer before deploys.
@@ -91,15 +98,39 @@ docker compose -f docker-compose.prod.yml logs -f --tail 100 engine
 docker compose -f docker-compose.prod.yml restart api
 ```
 
-- **Backups.** Atlas M0 has no automatic backups. Run `mongodump` on a schedule (from
-  the box, or a scheduled GitHub Action) and keep the dumps off the box. Lightsail
-  snapshots ($0.05/GB-month) cover the server itself.
+- **Backups.** Atlas M0 has none, so `backup.sh` runs every night at 03:20 UTC (the
+  deploy workflow installs the cron job). It dumps the database, encrypts it with
+  `BACKUP_PASSPHRASE` (gpg, AES-256), reads it back to check it, keeps 14 days in
+  `/opt/connecttr/backups`, and copies it to an S3-compatible bucket if `BACKUP_S3_BUCKET`
+  is set. **Set the bucket**: without it, losing the server loses the backups. Keep the
+  passphrase somewhere else as well. The log is `backup.log`. After the first deploy run
+  `/opt/connecttr/backup.sh` once by hand and check that it says "backup done".
+- **Restore.** `./restore.sh --list`, then `./restore.sh <file>` puts a copy in a separate
+  database, `<name>_restored`, to look at. `./restore.sh <file> --into-live` replaces the
+  live data (stop `api` and `engine` first; it asks you to confirm).
+  *After a restore* anything deleted since that backup is back, including people who asked
+  to be erased. Before starting the app again, look up `privacy_erase` and `org_deleted`
+  rows newer than the backup in the old database's `audit_logs` (or your request inbox)
+  and delete those again.
+- **Error alerts.** Set `ALERT_WEBHOOK_URL` (Slack-style) or `ALERT_EMAIL` with Postmark.
+  You hear about new errors in the API, an outreach engine that is failing or has been
+  silent for 20 minutes, and a backup that failed or hasn't run for 30 hours; at most once an hour
+  for each problem. The API sends these, so it can't report that it is down itself: point
+  a free uptime checker at `https://<domain>/api/health` for that.
+- **Clean-up.** Once a day the API deletes data past the `RETENTION_*` periods and
+  organizations whose grace period is over. By hand:
+  `docker compose -f docker-compose.prod.yml exec api python -m app.scripts.run_maintenance`
+  (`--settings` only prints the periods).
+- **Changing a key.** `SECRET_KEY`: people in the middle of signing in have to start again;
+  with `JWT_KEY` and `UNSUBSCRIBE_KEY` set, nothing else changes. `JWT_KEY`: signed-in
+  browsers renew by themselves. `UNSUBSCRIBE_KEY`: move the old value to
+  `UNSUBSCRIBE_KEYS_OLD`, or links in emails already sent stop working.
 - **Memory.** The compose file caps the API at 600 MB and the engine at 640 MB; the
   2 GB swap absorbs spikes. If `docker stats` shows them pinned, move to `medium_3_0`
   (4 GB, $24) with `-var bundle_id=medium_3_0`; Lightsail resizes through a snapshot.
 - **Database on the box.** `docker compose --profile localdb up -d` runs MongoDB 7
-  locally (set `MONGO_URI=mongodb://mongo:27017`). Cheaper than a paid Atlas tier, but
-  backups are then entirely yours.
+  locally (set `MONGO_URI=mongodb://mongo:27017`). Cheaper than a paid Atlas tier;
+  `backup.sh` covers it as well.
 
 ### When to move to Fargate
 

@@ -7,6 +7,7 @@ import hmac
 import re
 import secrets
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from app.core import config
 from app.db import get_database
@@ -20,6 +21,9 @@ DEFAULTS = {
     # Open/click tracking (Postmark only; Gmail sends never carry it). Off unless
     # an admin turns it on: it is personal data about the recipient.
     "track_engagement": False,
+    # Say in the footer where the address came from (GDPR Art. 14). On unless turned off.
+    "source_notice": True,
+    "privacy_url": "",      # the customer's own privacy notice, linked from the footer
 }
 
 # A first email may not dress up as a reply or forward (CAN-SPAM: deceptive subject lines)
@@ -107,8 +111,8 @@ def sender_allowed(org_id: str, email: str) -> bool:
 # The token is org|lead plus an HMAC, so a link can't be forged or pointed at
 # another org's lead, and it needs no database row.
 
-def _sig(payload: str) -> str:
-    return hmac.new(config.SECRET_KEY.encode(), f"unsub|{payload}".encode(), hashlib.sha256).hexdigest()[:32]
+def _sig(payload: str, key: str | None = None) -> str:
+    return hmac.new((key or config.UNSUBSCRIBE_KEY).encode(), f"unsub|{payload}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def unsubscribe_token(org_id: str, lead_id: str) -> str:
@@ -121,7 +125,8 @@ def parse_unsubscribe_token(token: str) -> tuple[str, str] | None:
     if len(parts) != 3:
         return None
     org_id, lead_id, sig = parts
-    if not hmac.compare_digest(sig, _sig(f"{org_id}.{lead_id}")):
+    keys = [config.UNSUBSCRIBE_KEY, *config.UNSUBSCRIBE_KEYS_OLD]
+    if not any(hmac.compare_digest(sig.encode(), _sig(f"{org_id}.{lead_id}", k).encode()) for k in keys):
         return None
     return org_id, lead_id
 
@@ -130,12 +135,38 @@ def unsubscribe_url(org_id: str, lead_id: str) -> str:
     return f"{config.BACKEND_PUBLIC_URL.rstrip('/')}/u/{unsubscribe_token(org_id, lead_id)}"
 
 
-def footer(settings: dict, unsub_url: str) -> str:
-    """Plain-text footer: who sent it, where they are, how to opt out (CAN-SPAM)."""
+def _site(url: str | None) -> str:
+    """'https://www.acme.com/team?x=1' -> 'acme.com'"""
+    host = (urlsplit(url or "").hostname or "").lower().removeprefix("www.")
+    return host if re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", host) else ""
+
+
+def source_notice(lead: dict) -> str:
+    """Where this person's address came from, in one sentence (GDPR Art. 14(2)(f)).
+    Says only what the lead record supports; unknown sources are not guessed at."""
+    kind, page = lead.get("email_source"), _site(lead.get("source_url"))
+    if kind == "public_page" and _site(lead.get("email_source_url")):
+        how = f"We found your work address on {_site(lead['email_source_url'])}."
+    elif kind == "hunter":
+        how = "We got your work address from Hunter.io, an email-finding service."
+    elif kind == "pattern" or (lead.get("email_candidates") and lead.get("email_verified") is False and kind != "manual"):
+        how = "We worked out your address from your company's website name" + (f" after finding you on {page}." if page else ".")
+    else:
+        return "Want to know where we got your address, or have it deleted? Just reply and ask."
+    return how + " Reply to ask what we hold about you or to have it deleted."
+
+
+def footer(settings: dict, unsub_url: str, lead: dict | None = None) -> str:
+    """Plain-text footer: who sent it, where they are, where the address came
+    from, how to opt out (CAN-SPAM, GDPR Art. 14)."""
     lines = ["", "--"]
     if settings.get("company_name"):
         lines.append(settings["company_name"])
     if settings.get("postal_address"):
         lines.append(settings["postal_address"])
+    if settings.get("source_notice", True):
+        lines.append(source_notice(lead or {}))
+        if settings.get("privacy_url"):
+            lines.append(f"Privacy notice: {settings['privacy_url']}")
     lines.append(f"Not interested? Unsubscribe: {unsub_url}")
     return "\n".join(lines)

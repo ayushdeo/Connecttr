@@ -52,7 +52,7 @@ def redirect_uri() -> str:
 # ---- OAuth state: signed, so the callback needs no server session ------------
 
 def _sign(payload: str) -> str:
-    return hmac.new(config.SECRET_KEY.encode(), f"mbx|{payload}".encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.new(config.MAILBOX_STATE_KEY.encode(), f"mbx|{payload}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def make_state(org_id: str, user_id: str, now: float | None = None) -> str:

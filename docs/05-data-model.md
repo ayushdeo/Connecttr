@@ -19,9 +19,9 @@ erDiagram
 | Collection | Key fields | Written by |
 |---|---|---|
 | `users` | `_id`, `email`, `name`, `picture`, `provider_user_id`, `org_id` (str), `role` (owner/admin/member), `is_active`, `last_login` | auth callback, orgs |
-| `organizations` | `_id`, `name`, `owner_id`, `plan` | auth callback, migration |
+| `organizations` | `_id`, `name`, `owner_id`, `plan`; `limits{sends, discoveries, ai}` (overrides), `sending_paused{at, reason, by}`, `sending_resumed_at`, `delete_after`, `deletion_started_at` | auth callback, migration |
 | `org_invites` | `org_id`, `email`, `role`, `token`, `expires_at`, `status` (pending/accepted/revoked) | orgs |
-| `sessions` | `user_id`, `refresh_token_hash`, `expires_at` (not enforced; no TTL index), `user_agent`, `ip` | auth |
+| `sessions` | `user_id`, `refresh_token_hash`, `expires_at` (30 days after last use; enforced, removed by daily maintenance), `user_agent`, `ip` | auth |
 | `campaigns` | `id`, `org_id`, `owner_id`, `name`, `website`, `brief{services, icp_summary, lead_signals, search_queries, exclude_terms, exclude_domains, outreach_angles, quality}`, `created_at` (float), `status`/`pause_reason` (only when health pauses it) | campaign_store, campaign_health |
 | `leads` | `id`, `org_id`, `campaign_id`, `name`, `company`, `role`, `email`, `email_candidates`, `score` (discovery 0–100), `status`, `match_reasons`, `source_url`, `url`, `snippet`, `portfolio_url`, `sequence_active`, `do_not_contact`, `sequence_reason_stopped`, `sent_variant`; and if the intent pipeline ran: `rule_score`, `llm_score`, `final_score`, `intent_label`, `kind`, `ai_reasoning`, `predicted_conversion_probability` | confirm, send, webhooks, intent pipeline |
 | `emails` | `id`, `lead_id`, `campaign_id`, `direction` (outbound/inbound), `provider_msg_id`, `subject`, `text`, `sent_variant`, `classification{category, confidence, summary}`, `events[{type, payload, t}]`, `created_at` | send, webhooks |
@@ -29,6 +29,11 @@ erDiagram
 `emails` has **no `org_id`**, so threads can only be scoped through the lead.
 
 ## Supporting collections
+
+A collection that holds an organization's data must be listed in `app/services/org_deletion.py`
+(a test checks this). `org_usage` (`org|kind|day` counters), `service_status` (last sign of life of
+the engine, the backup and the daily maintenance) and `error_reports` (grouped errors) were added
+2026-12-21.
 
 `audit_logs`, `alerts`, `usage_stats` (`_id = emails:{org}:{user}:{date}`), `bounce_stats`, `blacklisted_domains`, `template_performance` (`sent`, `opens`, `clicks`, `positive_replies`, `is_promoted`; `conversion_rate` is read but never written), `org_send_profiles`, `signal_weights`, `model_registry`, `engine_config` (read and written by the analytics endpoints but never by scoring), `learning_updates`, `performance_metrics`, `campaign_audit_logs`.
 

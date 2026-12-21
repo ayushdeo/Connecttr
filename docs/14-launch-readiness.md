@@ -21,16 +21,16 @@ and tracks meetings on a pipeline board.
 
 | Data | Whose | Source | Where stored | Vendors that see it | Retention now |
 |---|---|---|---|---|---|
-| Name, email, photo, Google ID | Customer users | Google sign-in | `users` | Google, MongoDB Atlas, AWS | Until account deleted (**no self-serve deletion yet**) |
-| Session IP + user agent | Customer users | Requests | `sessions` | Atlas, AWS | Until logout or expiry (30 days) |
-| Audit log | Customer users | App actions | `audit_logs` | Atlas | Indefinite (**set a period**) |
-| Brief, outreach settings, postal address | Customer org | Customer | `campaigns`, `outreach_settings` | Atlas, Gemini (brief text) | Indefinite |
+| Name, email, photo, Google ID | Customer users | Google sign-in | `users` | Google, MongoDB Atlas, AWS | Until the org is deleted; 30 days after being removed from one |
+| Session IP + user agent | Customer users | Requests | `sessions` | Atlas, AWS | Until logout, or 30 days after last use |
+| Audit log | Customer users | App actions | `audit_logs` | Atlas | 12 months |
+| Brief, outreach settings, postal address | Customer org | Customer | `campaigns`, `outreach_settings` | Atlas, Gemini (brief text) | Until the org is deleted |
 | Gmail refresh token | Customer mailbox | Google OAuth | `mailboxes` (AES-256-GCM) | Google, Atlas | Until disconnected |
-| Company name, domain, web text | Prospects (companies) | Public web via Serper, Scrape.do | `lead_candidates`, `leads` | Serper, Scrape.do, Gemini | Indefinite (**set a period**) |
-| Name, role, work email (found or guessed) | Prospects (people) | Public web, pattern guessing, optional Hunter.io | `leads` | Hunter.io (if enabled), Gemini, Atlas | Indefinite; **erasure now available** |
-| Emails sent and received, reply text, category | Prospects | Gmail / Postmark | `emails`, `outbound_messages` | Google, Postmark (optional), Gemini | Indefinite; erasable per person |
-| Opens and clicks | Prospects | Postmark (only if the org turns tracking on) | `events` | Postmark | Indefinite |
-| Meetings | Prospects | Cal.com webhook | `meetings` | Cal.com | Indefinite; erasable per person |
+| Company name, domain, web text | Prospects (companies) | Public web via Serper, Scrape.do | `lead_candidates`, `leads` | Serper, Scrape.do, Gemini | 90 days if unused; otherwise as leads |
+| Name, role, work email (found or guessed) | Prospects (people) | Public web, pattern guessing, optional Hunter.io | `leads` | Hunter.io (if enabled), Gemini, Atlas | 12 months without activity (org can change); erasable |
+| Emails sent and received, reply text, category | Prospects | Gmail / Postmark | `emails`, `outbound_messages` | Google, Postmark (optional), Gemini | With the lead; erasable per person |
+| Opens and clicks | Prospects | Postmark (only if the org turns tracking on) | `events` | Postmark | 24 months |
+| Meetings | Prospects | Cal.com webhook | `meetings` | Cal.com | With the lead; erasable per person |
 | Opt-outs | Prospects | Unsubscribe, bounce, complaint, erasure | `suppressions` (email + reason only) | Atlas | Kept so they aren't contacted again |
 | Contact form | Site visitors | Form | `contact_requests` | Atlas, Postmark (notification, optional) | **12 months (TTL index)** |
 
@@ -45,7 +45,7 @@ needs a Data Processing Agreement (DPA) with each customer (**needs counsel**).
 | Where the recipient is | Cold B2B email rule, simplified | What the product does |
 |---|---|---|
 | United States | CAN-SPAM: opt-out allowed; accurate headers and subject; postal address; working unsubscribe honoured within 10 business days | Footer with address + unsubscribe, one-click List-Unsubscribe, honest-subject check, suppression list |
-| EU / EEA | GDPR legitimate interest needs a documented balancing test, plus an Art. 14 notice (who you are, where you got the data, rights). ePrivacy rules vary by country; **Germany** and some others generally require prior consent even for business email | Acceptable-use policy says so; customers must accept it before cold email unlocks. **No Art. 14 notice line in emails yet** |
+| EU / EEA | GDPR legitimate interest needs a documented balancing test, plus an Art. 14 notice (who you are, where you got the data, rights). ePrivacy rules vary by country; **Germany** and some others generally require prior consent even for business email | Acceptable-use policy says so; customers must accept it before cold email unlocks. Footer says where the address came from (Art. 14, partly; see gaps) |
 | United Kingdom | PECR: corporate addresses are OK with an opt-out; sole traders and partnerships need consent. UK GDPR applies as in the EU | Same as EU |
 | Canada | CASL: consent needed (implied consent is narrow, e.g. a conspicuously published address relevant to the role) | Policy warns; no technical block |
 | Australia | Spam Act: consent needed (inferred consent is narrow) | Policy warns; no technical block |
@@ -96,23 +96,36 @@ leads would turn the policy into an enforced rule.
 1. **LLM data use (high).** Gemini's free tier lets Google use prompts and responses to
    improve its products, with human review. Prospect names, emails and reply text go
    through it. Move to a paid tier (or another provider with no-training terms) before
-   real data. `back-end/app/services/llm.py`.
-2. **No Art. 14 / source notice in emails (high for EU/UK).** Add an optional footer line
-   ("You're receiving this because … found your work address on …; see …"). `app/services/outreach_settings.py`, `email_compliance.py`.
-3. **No account or org deletion and no retention periods (high).** Add org deletion with
-   a grace period and TTLs for leads, events, audit logs. `app/scripts/create_indexes.py`.
-4. **No backups on Atlas M0 (high).** M0 has no backups; use M10+ or a nightly
-   `mongodump` to S3 before real data. `infra/lightsail`.
-5. **Abuse controls across orgs (medium).** No per-org cap on leads or sends per day
-   beyond the mailbox limit, no automatic pause on high bounce or complaint rates.
-6. **Key separation (medium).** `SECRET_KEY` signs JWTs, unsubscribe links and the OAuth
-   session. Derive separate keys (HKDF) so one leak doesn't break all three. `app/core/config.py`.
-7. **Fargate cookies are `SameSite=None` (medium).** Now covered by the Origin check, but
+   real data. `back-end/app/services/llm_client.py`.
+2. **Offsite copy of backups (high until set).** The nightly backup exists, but it leaves
+   the server only when `BACKUP_S3_BUCKET` is set in `backup.env`.
+3. **Fargate cookies are `SameSite=None` (medium).** Now covered by the Origin check, but
    prefer one origin + `Lax` there too.
-8. **App screens not audited for accessibility (medium).** Only the public site was
+4. **App screens not audited for accessibility (medium).** Only the public site was
    checked with axe. Known: the app's dark theme uses `#663399` text on near-black
    (about 2.3:1); charts have no table alternative.
-9. **No error monitoring (low).** Add Sentry or similar with PII scrubbing.
+5. **Full Art. 14 notice (medium, needs counsel).** The footer line names the source and how
+   to ask or object. The law also wants purposes, legal basis and retention; customers can
+   link their own privacy notice (Settings → Outreach), but nothing forces them to.
+6. **Restoring a backup brings back erased people (low).** They have to be erased again; see
+   "After a restore" in `docs/13-aws-deployment.md`.
+
+## Closed on 2026-12-21
+
+| Was a gap | Now | Where |
+|---|---|---|
+| No source notice | Every cold email says where the address came from, using only what the lead record supports; on by default, per-org switch and privacy link | `outreach_settings.source_notice` |
+| No org deletion | Owner schedules it, sending stops at once, 7 days to cancel, then everything is deleted and Google tokens are revoked. A test fails if new code stores data in a collection deletion doesn't know | `org_deletion.py`, `org_lifecycle.py` |
+| No retention periods | Daily job. Prospects: 12 months without activity (each org can pick 1 month to 10 years; Won deals stay). Unused search results 90 days, events 24 months, audit log 12 months, expired sessions daily | `maintenance.py` |
+| No backups | Nightly, encrypted, checked, 14 days, optional S3 copy, restore script; CI backs up and restores a real MongoDB | `deploy/backup.sh`, `restore.sh` |
+| No per-org limits | Per day: 200 cold emails (Email Hub and sequences together), 10 lead searches, 500 AI jobs; override per org with `limits` on the organization document | `org_limits.py`, `OrgGate.java` |
+| No reputation brake | Cold email pauses for the whole org above 8% bounces (5+) or 0.3% complaints (2+) in 7 days; an admin resumes it. Admins can also pause by hand. Complaints are only visible for Postmark sends: Gmail doesn't report them | same |
+| One key for everything | Separate keys for sessions, unsubscribe links, sign-in and mailbox connection (HKDF); `JWT_KEY` and `UNSUBSCRIBE_KEY` can be fully independent | `config.py` |
+| No error monitoring | Grouped in `error_reports`, alerts by webhook or email without the values being processed; watches the engine and backups too | `error_alerts.py` |
+
+Also fixed while there: access tokens were valid for 30 days although their cookie lasted 30
+minutes (now both 30 minutes), and refresh sessions never expired on the server (now 30 days
+after last use).
 
 ## Post-quantum note
 
@@ -130,7 +143,7 @@ leads would turn the policy into an enforced rule.
 1. Legal entity name, registered address, governing law.
 2. Postal address for the site and the contact, privacy and security mailboxes.
 3. Countries customers may email into (see the table above).
-4. Retention periods for leads, events and audit logs.
+4. Whether the default retention periods suit you (table above; `RETENTION_*` settings).
 5. Pricing, when you have it (the pricing page lists what will be stated).
 6. LLM provider and tier for production.
 7. Whether you'll sign DPAs and which transfer mechanism (EU SCCs / UK IDTA / DPF).
@@ -149,7 +162,7 @@ leads would turn the policy into an enforced rule.
 
 ## How it was tested
 
-- Backend: `pytest` 121 passed (12 new in `tests/test_launch_safeguards.py`); ruff E9/F821 clean.
+- Backend (17 December): `pytest` 121 passed (12 new in `tests/test_launch_safeguards.py`); ruff E9/F821 clean.
 - Frontend: 5 Jest tests (`src/site/site.test.jsx`), now run in CI; production build compiles.
 - Browser: axe-core 4.10 (WCAG 2.0/2.1/2.2 A and AA plus best practice) on 12 public
   pages in light and dark: 0 violations. Keyboard: skip link, focus order, form errors

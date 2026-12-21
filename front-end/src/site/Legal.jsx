@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import PublicLayout, { usePageMeta } from "./PublicLayout";
 import { SITE, TBC } from "./siteConfig";
 
-// DRAFTS. Written from what the code does on 2026-12-17; every page needs review
+// DRAFTS. Written from what the code does on 2026-12-21; every page needs review
 // by a qualified lawyer before launch, and every [to be confirmed] marker needs
 // a real value (src/site/siteConfig.js). See docs/14-launch-readiness.md.
 
@@ -116,8 +116,13 @@ export function Privacy() {
       <h2>How long we keep it</h2>
       <ul>
         <li>Contact form messages: 12 months, then deleted automatically.</li>
+        <li>Prospects and their emails, replies and meetings: until 12 months pass with no activity, unless the customer picks a different period or has marked the prospect as won. Customers can delete individual prospects at any time.</li>
+        <li>Search results that were never added as prospects: 90 days.</li>
+        <li>Statistics such as sends, opens and replies: at most 24 months. Audit log: 12 months. Sign-in sessions: until 30 days after they were last used.</li>
         <li>Do-not-contact entries: for as long as the customer's account exists, so the opt-out keeps working.</li>
-        <li>Everything else: while the customer's account is active, then <T v={null} /> after it closes. Customers can delete individual prospects at any time.</li>
+        <li>Closing an account: an owner can delete the organization in its settings. After a 7-day grace period we delete its campaigns, prospects, emails, mailbox tokens and member accounts. A record that the deletion happened, without personal data, stays for 12 months.</li>
+        <li>People removed from an organization: their account details are deleted 30 days later.</li>
+        <li>Backups: encrypted copies may hold deleted data for up to 14 more days. <T v={null} /></li>
       </ul>
 
       <h2 id="rights">Your rights</h2>
@@ -291,13 +296,16 @@ export function Security() {
         <li>Connections to Connecttr use HTTPS with TLS 1.2 or 1.3. <span className="tbc">{TBC}</span></li>
         <li>Google tokens for connected mailboxes are encrypted in the application with AES-256-GCM before they're stored; the key is kept outside the database.</li>
         <li>The database is hosted on MongoDB Atlas with storage encryption at rest. <span className="tbc">{TBC}</span></li>
-        <li>Backups: <span className="tbc">{TBC}</span></li>
+        <li>Backups run nightly, are encrypted with AES-256 before they are stored, and are deleted after 14 days. <span className="tbc">{TBC}</span></li>
+        <li>Sessions, unsubscribe links and mailbox connections are each signed with a different key.</li>
         <li>Connecttr reads only the Gmail threads it started, not the rest of a mailbox.</li>
       </ul>
 
       <h2>Application safeguards</h2>
       <ul>
-        <li>Rate limits on sign-in, AI and public endpoints.</li>
+        <li>Rate limits on sign-in, AI and public endpoints, and daily limits for each organization.</li>
+        <li>Cold email pauses automatically for an organization whose bounce or spam-complaint rate gets too high.</li>
+        <li>Unexpected errors alert us; alerts leave out the data that was being processed.</li>
         <li>Incoming webhooks are authenticated (shared secret, HTTP Basic or HMAC signature, depending on the sender).</li>
         <li>Requests that change data must come from Connecttr's own site.</li>
         <li>Error messages don't reveal internal details; secrets are kept out of the code repository and logs.</li>

@@ -6,7 +6,7 @@ from starlette.config import Config
 from starlette.middleware.sessions import SessionMiddleware
 from app.models.user_model import UserCreate, UserInDB
 from app.db import get_users_collection
-from app.core.security import create_access_token, SECRET_KEY, ALGORITHM
+from app.core.security import create_access_token
 from jose import jwt, JWTError
 from datetime import datetime, timedelta
 
@@ -235,8 +235,9 @@ async def refresh_token_endpoint(request: Request):
     token_hash = hashlib.sha256(refresh_token.encode()).hexdigest()
     sessions_coll = get_sessions_collection()
     
+    now = datetime.utcnow()
     session = sessions_coll.find_one({"refresh_token_hash": token_hash})
-    if not session:
+    if not session or (session.get("expires_at") and session["expires_at"] < now):
         # Potential reuse detection could go here (if using rotating families)
         response = JSONResponse(content={"message": "Invalid session"}, status_code=401)
         _clear_auth_cookies(response)
@@ -248,7 +249,8 @@ async def refresh_token_endpoint(request: Request):
     
     sessions_coll.update_one(
         {"_id": session["_id"]},
-        {"$set": {"refresh_token_hash": new_hash, "last_refresh": datetime.utcnow()}}
+        {"$set": {"refresh_token_hash": new_hash, "last_refresh": now,
+                  "expires_at": now + timedelta(seconds=config.REFRESH_COOKIE_MAX_AGE)}}
     )
     
     user_id = session["user_id"]

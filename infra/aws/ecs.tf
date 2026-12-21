@@ -116,6 +116,8 @@ locals {
       { name = "MONGO_DB_NAME", value = local.api_environment["MONGO_DB_NAME"] },
       { name = "OUTREACH_SENDER", value = var.outreach_sender },
       { name = "OUTREACH_DAILY_CAP", value = tostring(var.outreach_daily_cap) },
+      # one allowance for Email Hub and sequences, so the API's value decides
+      { name = "ORG_DAILY_SENDS", value = lookup(local.api_environment, "ORG_DAILY_SENDS", "200") },
       { name = "POSTMARK_BROADCAST", value = lookup(local.api_environment, "POSTMARK_BROADCAST", "") },
       { name = "INBOUND_DOMAIN", value = lookup(local.api_environment, "INBOUND_DOMAIN", "") },
       # Gmail replies go to the API through CloudFront (the load balancer only accepts CloudFront)

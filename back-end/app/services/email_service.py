@@ -102,7 +102,7 @@ def process_bounce(campaign_id: str, email: str, org_id: str):
     camp_key = f"bounce_campaign:{org_id}:{campaign_id}"
     res_camp = db["bounce_stats"].find_one_and_update(
         {"_id": camp_key},
-        {"$inc": {"count": 1}, "$set": {"campaign_id": campaign_id, "last_bounce": datetime.utcnow()}},
+        {"$inc": {"count": 1}, "$set": {"org_id": org_id, "campaign_id": campaign_id, "last_bounce": datetime.utcnow()}},
         upsert=True,
         return_document=True
     )

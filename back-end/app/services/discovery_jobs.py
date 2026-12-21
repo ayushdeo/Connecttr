@@ -204,7 +204,7 @@ def list_candidates(campaign_id: str, org_id: str, job_id: str) -> list[dict]:
 
 
 CANDIDATE_TO_LEAD_FIELDS = ("id", "campaign_id", "name", "company", "company_domain", "role", "email",
-                            "email_candidates", "email_verified", "email_source", "score", "intent_score", "evidence",
+                            "email_candidates", "email_verified", "email_source", "email_source_url", "score", "intent_score", "evidence",
                             "ai_reasoning", "match_reasons", "source_url", "url", "title", "snippet",
                             "portfolio_url")
 

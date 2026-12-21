@@ -4,6 +4,7 @@
 #   repository variable  LIGHTSAIL_HOST     the static IP (terraform output static_ip)
 #   repository secret    LIGHTSAIL_SSH_KEY  private key matching ssh_public_key
 #   on the box           /opt/connecttr/.env from deploy/.env.prod.example
+#                        /opt/connecttr/backup.env from deploy/backup.env.example
 name: Deploy to Lightsail
 
 on:
@@ -67,7 +68,9 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
       - name: Copy deploy files
-        run: scp deploy/docker-compose.prod.yml deploy/Caddyfile ubuntu@${{ vars.LIGHTSAIL_HOST }}:/opt/connecttr/
+        run: |
+          scp deploy/docker-compose.prod.yml deploy/Caddyfile deploy/backup.sh deploy/backup-lib.sh deploy/restore.sh \
+            ubuntu@${{ vars.LIGHTSAIL_HOST }}:/opt/connecttr/
       - name: Pull and restart
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -81,6 +84,11 @@ jobs:
           docker compose -f docker-compose.prod.yml pull
           docker compose -f docker-compose.prod.yml up -d --remove-orphans
           docker logout ghcr.io
+          docker compose -f docker-compose.prod.yml exec -T api python -m app.scripts.create_indexes
+          chmod 755 backup.sh restore.sh
+          test -f backup.env || echo "::warning::No /opt/connecttr/backup.env: nightly backups will fail until it exists"
+          echo '20 3 * * * ubuntu /opt/connecttr/backup.sh >> /opt/connecttr/backup.log 2>&1' \
+            | sudo tee /etc/cron.d/connecttr-backup >/dev/null
           docker image prune -f
           SCRIPT
       - name: Health check
