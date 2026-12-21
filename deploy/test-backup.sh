@@ -33,7 +33,7 @@ mkdir -p "$APP_DIR/backups"
 touch "$APP_DIR/backups/connecttr-20200101T000000Z.archive.gz.gpg"
 "$HERE/backup.sh"
 expect "success is recorded" "$(status 's.error === null && Date.now() - s.at < 60000')" "true"
-FILE="$(ls "$APP_DIR/backups" | grep '\.gpg$')"
+FILE="$(find "$APP_DIR/backups" -name '*.gpg' -printf '%f\n')"
 expect "old backups are removed, one is left" "$(echo "$FILE" | wc -l)" "1"
 expect "the file is encrypted" "$(gzip -t "$APP_DIR/backups/$FILE" 2>/dev/null && echo plain || echo encrypted)" "encrypted"
 

@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 load_settings
 
 if [ "${1:-}" = "--list" ]; then
-  echo "On this server:"; ls -1 "$BACKUP_DIR" 2>/dev/null | grep '\.gpg$' || echo "  none"
+  echo "On this server:"; find "$BACKUP_DIR" -name '*.gpg' -printf '%f\n' 2>/dev/null | sort
   if [ -n "$BACKUP_S3_BUCKET" ]; then echo "In S3:"; s3 s3 ls "s3://$BACKUP_S3_BUCKET/connecttr/"; fi
   exit 0
 fi
