@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import PublicLayout, { usePageMeta } from "./PublicLayout";
+import ApprovalDemo from "./ApprovalDemo";
 
 // Every claim on this page describes something the product does today
 // (see docs/14-launch-readiness.md, "Claims on the public site").
@@ -43,66 +44,33 @@ const SAFEGUARDS = [
   ["Honest subject lines", "A first email can't pretend to be a reply or a forward (no “Re:” or “Fwd:”)."],
 ];
 
-function ApprovalPreview() {
-  return (
-    <figure className="m-0">
-      <div role="img" aria-label="Example of an email waiting in the approval queue: step 1 of 3 to a fictional prospect, with the sender's postal address and an unsubscribe link in the footer, and Approve, Edit and Cancel actions."
-        className="border rule" style={{ borderRadius: 8, background: "var(--s-paper)", boxShadow: "0 1px 0 var(--s-rule), 0 12px 32px -18px rgba(23,20,29,.35)" }}>
-        <div className="flex items-center justify-between border-b rule px-4 py-2.5">
-          <span className="mono text-[0.78rem] muted">Approval queue · 1 of 8</span>
-          <span className="mono text-[0.78rem]" style={{ color: "var(--s-warn)" }}>Draft</span>
-        </div>
-        <div className="px-4 py-3 text-[0.9rem] border-b rule grid grid-cols-[4.5rem_1fr] gap-y-1">
-          <span className="muted">From</span><span>Maya Chen &lt;maya@brightstudio.example&gt;</span>
-          <span className="muted">To</span><span>Raj Patel · Head of Marketing, Acme Robotics</span>
-          <span className="muted">Step</span><span>1 of 3 · sends after approval</span>
-          <span className="muted">Subject</span><span className="font-semibold">Photos for the Acme launch in March</span>
-        </div>
-        <div className="px-4 py-4 text-[0.92rem] leading-relaxed">
-          <p>Hi Raj,</p>
-          <p className="mt-2">Saw that Acme is launching the new picker arm in March. We shoot product launches for hardware teams in LA, usually a one-day studio session plus on-site footage.</p>
-          <p className="mt-2">Worth a 20-minute call to see if it fits your launch plan?</p>
-          <p className="mt-2">Maya</p>
-          <p className="mt-4 pt-3 border-t rule mono text-[0.76rem] muted leading-snug">
-            Bright Studio · 123 Main St, Los Angeles, CA 90012<br />Not interested? Unsubscribe: https://…/u/…
-          </p>
-        </div>
-        <div className="flex gap-2 border-t rule px-4 py-3" aria-hidden="true">
-          <span className="btn btn-primary" style={{ minHeight: 34, padding: ".35rem .8rem", fontSize: ".85rem" }}>Approve</span>
-          <span className="btn btn-quiet" style={{ minHeight: 34, padding: ".35rem .8rem", fontSize: ".85rem" }}>Edit</span>
-          <span className="btn btn-quiet" style={{ minHeight: 34, padding: ".35rem .8rem", fontSize: ".85rem" }}>Cancel</span>
-        </div>
-      </div>
-      <figcaption className="mono text-[0.78rem] muted mt-2">The approval queue, with sample data.</figcaption>
-    </figure>
-  );
-}
-
 export default function Home() {
   usePageMeta(null, "Connecttr finds companies that fit what you sell, drafts short email sequences you approve, and sends them from your own Gmail. For B2B service firms.");
 
   return (
     <PublicLayout>
       {/* Hero */}
-      <section aria-labelledby="hero-title" className="wrap pt-14 pb-16 md:pt-20 md:pb-20 grid gap-12 lg:grid-cols-[1.05fr_1fr] items-start">
-        <div>
-          <p className="eyebrow">Prospecting and outreach for B2B service firms</p>
-          <h1 id="hero-title" className="serif mt-4" style={{ fontSize: "clamp(2.2rem, 4.6vw, 3.4rem)", lineHeight: 1.08 }}>
-            Find the companies that need your services. Write to them from your own inbox.
-          </h1>
-          <p className="muted mt-6 max-w-[34rem]" style={{ fontSize: "1.15rem" }}>
-            Describe what you sell. Connecttr looks for companies that fit, drafts a short email sequence for each one,
-            and waits for your approval before anything goes out. Replies land in your Gmail with an answer already drafted.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link to="/contact?topic=access" className="btn btn-primary">Request access <ArrowRight size={17} aria-hidden="true" /></Link>
-            <Link to="/login" className="btn btn-quiet">Sign in</Link>
+      <section aria-labelledby="hero-title" className="hero">
+        <div className="wrap pt-12 pb-16 md:pt-16 md:pb-24 grid gap-16 lg:gap-14 lg:grid-cols-[1.08fr_1fr] items-center">
+          <div className="min-w-0">
+            <h1 id="hero-title" className="serif">
+              Find the companies that need your services. Write to them from your own inbox.
+            </h1>
+            <p className="hero-lede mt-7 max-w-[34rem]">
+              Describe what you sell. Connecttr looks for companies that fit, drafts a short email sequence for each one,
+              and waits for your approval before anything goes out. Replies land in your Gmail with an answer already drafted.
+            </p>
+            <div className="mt-9 flex flex-wrap gap-3">
+              <Link to="/contact?topic=access" className="btn btn-primary btn-lg">Request access</Link>
+              <Link to="/login" className="btn btn-quiet btn-lg">Sign in</Link>
+            </div>
+            <p className="hero-note mt-6">For B2B service firms on Gmail or Google Workspace. Early access is by invitation.</p>
           </div>
-          <p className="mono text-[0.8rem] muted mt-5">
-            Invite-only early access · Gmail and Google Workspace mailboxes
-          </p>
+          <div className="min-w-0">
+            <ApprovalDemo />
+            <p className="hero-note mt-9">Go ahead, approve one. These are sample emails, so nothing is sent.</p>
+          </div>
         </div>
-        <ApprovalPreview />
       </section>
 
       {/* How it works */}

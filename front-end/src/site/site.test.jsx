@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import ApprovalDemo from "./ApprovalDemo";
 import Contact from "./Contact";
 import Pricing from "./Pricing";
 import { NotFound } from "./StatusPages";
@@ -55,4 +56,21 @@ test("unknown pages get a 404 with a way home", () => {
   at(<NotFound />, "/nope");
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/no page here/i);
   expect(screen.getAllByRole("link", { name: /home page/i }).length).toBeGreaterThan(0);
+});
+
+test("the sample approval queue can be worked through and restarted", () => {
+  render(<ApprovalDemo />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Email text"), { target: { value: "Hi Raj, shorter." } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.getByText("Hi Raj, shorter.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Email to Raj Patel approved.");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(screen.getByText(/You approved 2 of 3/)).toBeInTheDocument();
+  const again = screen.getByRole("button", { name: "Start again" });
+  expect(again).toHaveFocus();
+  fireEvent.click(again);
+  expect(screen.getByText("Photos for the Acme launch in March")).toBeInTheDocument();
 });

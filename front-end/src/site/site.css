@@ -41,8 +41,9 @@
 .site :focus-visible { outline: 3px solid var(--s-accent); outline-offset: 2px; border-radius: 2px; }
 .site .muted { color: var(--s-ink-2); }
 .site .rule { border-color: var(--s-rule); }
-.site .wrap { width: 100%; max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; }
-.site .prose-wrap { width: 100%; max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
+/* inline padding only: these outrank the pt-/py- utilities used next to them */
+.site .wrap { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: 1.25rem; }
+.site .prose-wrap { width: 100%; max-width: 44rem; margin-inline: auto; padding-inline: 1.25rem; }
 
 .site .btn {
   display: inline-flex; align-items: center; gap: .5rem; min-height: 44px;
@@ -95,3 +96,48 @@
 
 /* the skip link moves focus to <main>; no ring needed on that programmatic target */
 .site main[tabindex="-1"]:focus { outline: none; }
+
+/* ---- Home hero: a violet desk, a pile of letters. Same colours in both themes. ---- */
+.site .hero {
+  --s-ink: #ffffff;
+  --s-ink-2: #ddd1ff;
+  --s-rule: #8a68e0;
+  --s-accent: #ffc83d;      /* marigold: the one thing to press */
+  --s-accent-ink: #1d1036;
+  background: #4a1fb0;
+  color: var(--s-ink);
+  overflow: hidden;         /* sheets leave the pile sideways */
+}
+.site .hero h1 { font-size: clamp(2.3rem, 4.4vw, 3.3rem); line-height: 1.08; letter-spacing: -0.022em; text-wrap: pretty; }
+.site .hero-lede { font-size: 1.2rem; color: #ece5ff; }
+.site .hero-note { font-size: .95rem; color: var(--s-ink-2); }
+.site .btn-lg { min-height: 52px; padding: .8rem 1.5rem; font-size: 1.05rem; }
+
+.site .pile { position: relative; }
+.site .sheet {
+  --s-paper: #fffdf8; --s-ink: #17141d; --s-ink-2: #565064; --s-rule: #e4dfd5; --s-accent: #5b2ab8; --s-accent-ink: #ffffff;
+  background: var(--s-paper); color: var(--s-ink); border-radius: 6px;
+}
+.site .sheet-top, .site .sheet-gone { display: flex; flex-direction: column; min-height: 34rem; }
+.site .sheet-top { position: relative; z-index: 2; box-shadow: 0 2px 0 #2c0f75, 0 30px 60px -20px #1c0752; }
+.site .sheet-back { position: absolute; inset: 0; }
+.site .sheet-2 { background: #ffc83d; z-index: 1; transform: rotate(3.2deg); animation: fan-2 .7s cubic-bezier(.2,.9,.3,1.15) both; }
+.site .sheet-3 { background: #c9b4ff; z-index: 0; transform: rotate(-3.4deg); animation: fan-3 .7s cubic-bezier(.2,.9,.3,1.15) both; }
+.site .sheet-done { justify-content: center; align-items: flex-start; padding: 2rem; }
+.site .sheet-gone { position: absolute; inset: 0; z-index: 3; pointer-events: none; animation: leave .65s cubic-bezier(.5,0,.8,.4) forwards; }
+.site .sheet-gone.cancelled { animation-name: drop; }
+.site .stamp {
+  position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%) rotate(-9deg);
+  padding: .3rem 1.1rem; border: 4px solid currentColor; border-radius: 6px; color: #1d6b3a; background: #fffdf8;
+  font-family: "IBM Plex Serif", Georgia, serif; font-weight: 500; font-size: 2.1rem;
+}
+.site .cancelled .stamp { color: #a3261c; }
+@keyframes fan-2 { from { transform: rotate(0); } }
+@keyframes fan-3 { from { transform: rotate(0); } }
+@keyframes leave { 0%, 35% { transform: none; opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(55%, -45%) rotate(14deg); opacity: 0; } }
+@keyframes drop { 0%, 35% { transform: none; opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(-12%, 60%) rotate(-8deg); opacity: 0; } }
+@media (max-width: 640px) {
+  .site .sheet-2 { transform: rotate(1.8deg); }
+  .site .sheet-3 { transform: rotate(-1.8deg); }
+}
+@media (prefers-reduced-motion: reduce) { .site .sheet-gone { display: none; } }
