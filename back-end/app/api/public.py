@@ -16,7 +16,7 @@ from app.db import get_database
 log = logging.getLogger("nexus")
 router = APIRouter(prefix="/public", tags=["public"])
 
-Topic = Literal["access", "sales", "support", "privacy", "security", "other"]
+Topic = Literal["access", "sales", "support", "privacy", "security", "investor", "other"]
 
 
 class ContactIn(BaseModel):
@@ -24,10 +24,11 @@ class ContactIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
     company: str = Field(default="", max_length=150)
+    company_url: str = Field(default="", max_length=200)  # what they typed; never fetched
     message: str = Field(min_length=10, max_length=4000)
     website: str = Field(default="", max_length=200)  # spam trap; people never see it
 
-    @field_validator("name", "company", "message")
+    @field_validator("name", "company", "company_url", "message")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -44,7 +45,7 @@ def _notify(doc: dict) -> None:
         requests.post("https://api.postmarkapp.com/email", timeout=20, json={
             "From": sender, "To": to, "ReplyTo": doc["email"],
             "Subject": f"[Connecttr contact] {doc['topic']}: {doc['name']}",
-            "TextBody": f"{doc['name']} <{doc['email']}> ({doc['company'] or 'no company'})\n\n{doc['message']}",
+            "TextBody": f"{doc['name']} <{doc['email']}> ({', '.join(filter(None, [doc['company'], doc['company_url']])) or 'no company'})\n\n{doc['message']}",
             "MessageStream": "outbound", "TrackOpens": False, "TrackLinks": "None",
         }, headers={"X-Postmark-Server-Token": os.getenv("POSTMARK_TOKEN"), "Accept": "application/json"})
     except Exception as e:  # stored either way; notification is best effort

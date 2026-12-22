@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import PublicLayout, { usePageMeta } from "./PublicLayout";
@@ -11,6 +11,7 @@ const TOPICS = {
   support: "Help with my account",
   privacy: "Privacy request (access, correction, deletion, objection)",
   security: "Report a security issue",
+  investor: "Investor or press",
   other: "Something else",
 };
 
@@ -30,14 +31,20 @@ export default function Contact() {
   usePageMeta("Contact", "Request early access to Connecttr, ask a question, make a privacy request or report a security issue.");
   const [params] = useSearchParams();
   const initialTopic = TOPICS[params.get("topic")] ? params.get("topic") : "access";
-  const [v, setV] = useState({ topic: initialTopic, name: "", email: "", company: "", message: "", website: "" });
+  const [v, setV] = useState({ topic: initialTopic, name: "", email: "", company: "", company_url: "", message: "", website: "" });
   const [errors, setErrors] = useState({});
   const [state, setState] = useState("idle"); // idle | sending | sent | failed
   const [failure, setFailure] = useState("");
   const refs = { name: useRef(null), email: useRef(null), message: useRef(null) };
   const summaryRef = useRef(null);
 
+  // "Request access" in the header can be pressed while already here
+  const asked = params.get("topic");
+  useEffect(() => { if (TOPICS[asked]) setV(s => ({ ...s, topic: asked })); }, [asked]);
+
   const set = (k) => (e) => setV(s => ({ ...s, [k]: e.target.value }));
+
+  const aboutCompany = v.topic === "access" || v.topic === "sales";
 
   const submit = async (e) => {
     e.preventDefault();
@@ -49,7 +56,7 @@ export default function Contact() {
     try {
       const r = await fetch(`${API_BASE_URL}/public/contact`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...v, name: v.name.trim(), email: v.email.trim(), company: v.company.trim(), message: v.message.trim() }),
+        body: JSON.stringify({ ...v, name: v.name.trim(), email: v.email.trim(), company: v.company.trim(), company_url: aboutCompany ? v.company_url.trim() : "", message: v.message.trim() }),
       });
       if (r.ok) { setState("sent"); return; }
       setFailure(r.status === 429
@@ -117,6 +124,12 @@ export default function Contact() {
               <label htmlFor="c-company" className="block font-semibold mb-1.5">Company <span className="muted font-normal">(optional)</span></label>
               <input type="text" autoComplete="organization" maxLength={150} {...fieldProps("company")} />
             </div>
+            {aboutCompany && (
+              <div>
+                <label htmlFor="c-company_url" className="block font-semibold mb-1.5">Company website <span className="muted font-normal">(optional)</span></label>
+                <input type="text" inputMode="url" autoComplete="url" maxLength={200} {...fieldProps("company_url")} />
+              </div>
+            )}
             <div>
               <label htmlFor="c-message" className="block font-semibold mb-1.5">Message</label>
               <textarea ref={refs.message} maxLength={4000} required {...fieldProps("message")} />

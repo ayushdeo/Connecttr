@@ -25,15 +25,36 @@ function Draft() {
   );
 }
 
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** Gives every h2 an id, and lists them when a page has enough to be worth skipping through. */
+function withContents(children) {
+  const list = [];
+  const body = React.Children.map(children, (c) => {
+    if (c?.type !== "h2" || typeof c.props.children !== "string") return c;
+    const id = c.props.id || slug(c.props.children);
+    list.push([id, c.props.children]);
+    return React.cloneElement(c, { id });
+  });
+  return { body, list: list.length >= 6 ? list : [] };
+}
+
 function Page({ title, description, children, updated = true }) {
   usePageMeta(title, description);
+  const { body, list } = withContents(children);
   return (
     <PublicLayout>
       <article className="prose-wrap pt-14 legal">
         <h1 className="serif" style={{ fontSize: "clamp(2rem, 4vw, 2.6rem)", lineHeight: 1.1 }}>{title}</h1>
         {updated && <p className="mono text-[0.82rem] muted mt-3">Last updated {SITE.legalUpdated}</p>}
         <Draft />
-        {children}
+        {list.length > 0 && (
+          <nav className="page-list" aria-labelledby="contents-title">
+            <p id="contents-title">On this page</p>
+            <ul>{list.map(([id, text]) => <li key={id}><Link to={`#${id}`}>{text}</Link></li>)}</ul>
+          </nav>
+        )}
+        {body}
       </article>
     </PublicLayout>
   );
@@ -53,7 +74,7 @@ export function Privacy() {
         For customer accounts and our website, we decide how data is used (we are the “controller”). For prospect data,
         our customer decides whom to contact and why; we process that data on their behalf (we are their “processor”).
         If you received an email sent through Connecttr, the sender named in that email is responsible for it, and you can
-        also ask us directly (see <a href="#rights">your rights</a>).
+        also ask us directly (see <Link to="#rights">your rights</Link>).
       </p>
 
       <h2>What we collect</h2>
@@ -77,7 +98,7 @@ export function Privacy() {
         <li><strong>Opt-outs</strong>: if you unsubscribe or ask not to be contacted, your email address and the reason are kept on a do-not-contact list so you are not emailed again.</li>
       </ul>
       <h3>If you contact us</h3>
-      <ul><li>The name, email, company and message you send through our contact form.</li></ul>
+      <ul><li>The name, email, company, website and message you send through our contact form.</li></ul>
       <p>We do not use advertising or analytics cookies, and we do not sell personal data. See the <Link to="/cookies">cookie policy</Link>.</p>
 
       <h2>Why we use it</h2>

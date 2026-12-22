@@ -103,12 +103,25 @@
 /* WCAG 2.2 target size (2.5.8): list links get at least 24px of height */
 .site footer li > a, .site nav li > a { display: inline-block; padding-block: 4px; }
 
-/* the skip link moves focus to <main>; no ring needed on that programmatic target */
-.site main[tabindex="-1"]:focus { outline: none; }
+/* focus lands here after a jump or page change; these can't be tabbed to, so no ring */
+.site [tabindex="-1"]:focus { outline: none; }
+
+/* The header stays in reach, except where it would eat a short screen (landscape phones, 400% zoom) */
+@media (min-height: 480px) {
+  .site-header { position: sticky; top: 0; z-index: 50; }
+  .site .mobile-menu { max-height: calc(100vh - 65px); overflow-y: auto; }
+  html:has(.site-header) { scroll-padding-top: 5rem; }  /* keeps focused and linked items clear of it */
+}
+
+/* "On this page" list on the long legal pages */
+.site .legal .page-list { margin: 2rem 0; }
+.site .legal .page-list p { font-weight: 600; }
+.site .legal .page-list ul { list-style: none; padding: 0; columns: 16rem 2; column-gap: 2rem; }
+.site .legal .page-list li { margin: 0; break-inside: avoid; }
 
 /* ---- Home hero: a pile of letters on the navy desk ---- */
 .site .hero { overflow: hidden; }   /* sheets leave the pile sideways */
-.site .hero h1 { font-size: clamp(2.3rem, 4.4vw, 3.3rem); line-height: 1.08; letter-spacing: -0.022em; text-wrap: pretty; }
+.site .hero h1 { font-size: clamp(2.35rem, 4.9vw, 3.9rem); line-height: 1.05; letter-spacing: -0.022em; text-wrap: pretty; }
 .site .hero-lede { font-size: 1.2rem; color: var(--s-ink); }
 .site .hero-note { font-size: .95rem; color: var(--s-ink-2); }
 .site .btn-lg { min-height: 52px; padding: .8rem 1.5rem; font-size: 1.05rem; }
@@ -155,13 +168,13 @@
 @media (prefers-reduced-motion: reduce) { .site .sheet-gone { display: none; } }
 
 /* ---- How it works: one line drops out of the hero and runs through every step ---- */
-.site .flow { padding-block: 0 5rem; scroll-margin-top: 0; --s-card: #fffbf4; }
+.site .flow { padding-block: 0 5rem; scroll-margin-top: -3.5rem; --s-card: #fffbf4; }
 .dark .site .flow { --s-card: var(--s-paper-2); }
 .site .flow-head { position: relative; padding-block: 5.5rem 4.5rem; }
-.site .flow-head h2 { font-size: clamp(2.6rem, 6.4vw, 5.2rem); line-height: 1; letter-spacing: -.03em; }
+.site .flow-head h2 { font-size: clamp(2.1rem, 3.9vw, 3.1rem); line-height: 1.05; letter-spacing: -.022em; }
 .site .flow-head p { margin-top: 1.4rem; max-width: 27rem; font-size: 1.2rem; color: var(--s-ink-2); }
 .site .flow-step { position: relative; }
-.site .flow-text h3 { font-size: clamp(1.7rem, 3.1vw, 2.6rem); line-height: 1.12; letter-spacing: -.015em; }
+.site .flow-text h3 { font-size: clamp(1.55rem, 2.6vw, 2.1rem); line-height: 1.15; letter-spacing: -.015em; }
 .site .flow-text dl { margin-top: 1.4rem; display: grid; gap: .9rem; }
 .site .flow-row { display: grid; grid-template-columns: 6.2rem 1fr; gap: .75rem; }
 .site .flow-row dt { font-weight: 600; }
@@ -200,14 +213,13 @@ html:not(.dark) .site .flow-art .sheet { background: #fff; }
 .site .flow-meeting { margin-top: .6rem; }
 .site .flow-meeting .serif { font-size: 1.9rem; line-height: 1.2; }
 .site .flow-line, .site .flow-lead { display: none; }
+.site .flow-end p { margin-top: .9rem; font-size: .95rem; color: var(--s-ink-2); }
 
 /* small screens: a straight line down the left edge */
 @media (max-width: 1023px) {
   .site .flow-head { padding-block: 4rem 3rem; }
   .site .flow-step { padding: 0 0 3.5rem 3.6rem; }
   .site .flow-step::before { content: ""; position: absolute; left: 1.2rem; top: 0; bottom: 0; width: 3px; background: var(--s-cta); }
-  .site .flow-step:last-child { padding-bottom: 0; }
-  .site .flow-step:last-child::before { bottom: auto; height: 1rem; }
   .site .flow-node { left: 0; top: 0; }
   .site .flow-text { padding-top: .2rem; }
   .site .flow-art { margin-top: 1.6rem; }
@@ -232,6 +244,8 @@ html:not(.dark) .site .flow-art .sheet { background: #fff; }
   .site .art-1 { width: 80%; } .site .art-3 { width: 88%; } .site .art-4 { width: 84%; }
   .site .flow-art > .flow-card { padding-top: 2.2rem; }
   .site .flow-line { display: block; position: absolute; left: 0; bottom: 0; width: 100%; height: 8.5rem; overflow: visible; }
+  .site .flow-end { position: relative; width: 50%; margin-left: 50%; padding-top: 5.5rem; text-align: center; }
+  .site .flow-end::before { content: ""; position: absolute; left: 50%; top: 0; height: 5.5rem; width: 3px; margin-left: -1.5px; background: var(--s-cta); }
   .site .flow-line path { fill: none; stroke: var(--s-cta); stroke-width: 3; vector-effect: non-scaling-stroke; }
   /* the line draws itself as you scroll; browsers without scroll timelines show it whole */
   @supports (animation-timeline: view()) {

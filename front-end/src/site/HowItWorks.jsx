@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 
 // One sale followed from start to finish. A single line runs through every step;
 // each step shows the thing it produces and who does what.
@@ -126,6 +127,11 @@ export default function HowItWorks() {
             </li>
           ))}
         </ol>
+        {/* the line's last stop */}
+        <div className="flow-end">
+          <Link to="/contact?topic=access" className="btn btn-primary btn-lg">Request access</Link>
+          <p>Early access is by invitation. Tell us what you sell.</p>
+        </div>
       </div>
     </section>
   );

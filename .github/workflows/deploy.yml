@@ -75,6 +75,7 @@ jobs:
         run: npm ci && npm run build
         env:
           CI: "false"
+          REACT_APP_SITE_URL: ${{ vars.SITE_URL }} # full address for link previews
           REACT_APP_API_BASE: /api # same origin: CloudFront sends /api/* to the load balancer
       - uses: aws-actions/configure-aws-credentials@v4
         with:

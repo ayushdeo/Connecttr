@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "../utils/apiFetch";
 import { useAuth } from "../context/AuthContext";
+import { prefersReducedMotion } from "../lib/motion";
 
 const CATEGORY_LABEL = {
   meeting: "wants to meet", positive: "is interested", question: "asked a question", objection: "raised an objection",
@@ -235,7 +236,7 @@ const EmailHub = ({ onNavigate }) => {
 
   useEffect(() => {
     if (threadEndRef.current) {
-      threadEndRef.current.scrollIntoView({ behavior: "smooth" });
+      threadEndRef.current.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
     }
   }, [thread, selectedLead]);
 

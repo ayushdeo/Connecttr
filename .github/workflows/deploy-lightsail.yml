@@ -45,6 +45,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           platforms: linux/amd64
+          build-args: ${{ matrix.name == 'web' && format('REACT_APP_SITE_URL={0}', vars.SITE_URL) || '' }}
           push: true
           tags: |
             ${{ env.IMAGE_PREFIX }}-${{ matrix.name }}:${{ github.sha }}

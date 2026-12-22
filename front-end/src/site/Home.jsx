@@ -24,14 +24,14 @@ export default function Home() {
     <PublicLayout>
       {/* Hero */}
       <section aria-labelledby="hero-title" className="hero navy">
-        <div className="wrap pt-12 pb-16 md:pt-16 md:pb-24 grid gap-16 lg:gap-14 lg:grid-cols-[1.08fr_1fr] items-center">
+        <div className="wrap pt-12 pb-16 md:pt-16 md:pb-24 grid gap-16 lg:gap-14 lg:grid-cols-[1.2fr_1fr] items-center">
           <div className="min-w-0">
             <h1 id="hero-title" className="serif">
               Find the companies that need your services. Write to them from your own inbox.
             </h1>
             <p className="hero-lede mt-7 max-w-[34rem]">
               Describe what you sell. Connecttr looks for companies that fit, drafts a short email sequence for each one,
-              and waits for your approval before anything goes out. Replies land in your Gmail with an answer already drafted.
+              and waits for your approval before anything goes out. Replies come with an answer already drafted in Connecttr.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <Link to="/contact?topic=access" className="btn btn-primary btn-lg">Request access</Link>
@@ -49,7 +49,7 @@ export default function Home() {
       <HowItWorks />
 
       {/* Safeguards */}
-      <section id="safeguards" aria-labelledby="safe-title" className="border-t rule" style={{ background: "var(--s-paper-2)", scrollMarginTop: 16 }}>
+      <section id="safeguards" aria-labelledby="safe-title" className="border-t rule" style={{ background: "var(--s-paper-2)", scrollMarginTop: "-1rem" }}>
         <div className="wrap py-16 md:py-20 grid gap-10 lg:grid-cols-[1fr_2fr]">
           <div>
             <h2 id="safe-title" className="serif" style={{ fontSize: "clamp(1.7rem, 3vw, 2.3rem)" }}>Outreach you can stand behind</h2>

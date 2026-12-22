@@ -26,12 +26,12 @@ const NAV = [
 const FOOTER = [
   ["Product", [["How it works", "/#how-it-works"], ["Pricing", "/pricing"], ["Request access", "/contact?topic=access"], ["Sign in", "/login"]]],
   ["Trust", [["Security", "/security"], ["Privacy policy", "/privacy"], ["Cookies", "/cookies"], ["Accessibility", "/accessibility"]]],
-  ["Terms", [["Terms of service", "/terms"], ["Acceptable use", "/acceptable-use"], ["Contact", "/contact"]]],
+  ["Terms", [["Terms of service", "/terms"], ["Acceptable use", "/acceptable-use"], ["Contact", "/contact"], ["Investors and press", "/contact?topic=investor"]]],
 ];
 
 function NavItem({ to, children, onClick }) {
   if (to.startsWith("/#")) {
-    return <a href={to} onClick={onClick} className="no-underline" style={{ color: "var(--s-ink)" }}>{children}</a>;
+    return <Link to={to} onClick={onClick} className="no-underline" style={{ color: "var(--s-ink)" }}>{children}</Link>;
   }
   return (
     <NavLink to={to} onClick={onClick} className="no-underline"
@@ -45,18 +45,11 @@ export default function PublicLayout({ children }) {
   const { user } = useAuth();
   const { theme, toggle } = useTheme();
   const [open, setOpen] = useState(false);
-  const { pathname, hash } = useLocation();
+  const location = useLocation();
   const menuButton = useRef(null);
 
-  // Close the mobile menu on navigation; land on the hash target or the top
-  useEffect(() => {
-    setOpen(false);
-    if (hash) {
-      const el = document.getElementById(hash.slice(1));
-      if (el) { el.scrollIntoView(); return; }
-    }
-    window.scrollTo(0, 0);
-  }, [pathname, hash]);
+  // Close the mobile menu on navigation. Scroll and focus: PageArrival.jsx
+  useEffect(() => { setOpen(false); }, [location]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +62,7 @@ export default function PublicLayout({ children }) {
     <div className="site">
       <a href="#main" className="skip">Skip to content</a>
 
-      <header className="navy border-b rule">
+      <header className="site-header navy border-b rule">
         <div className="wrap flex items-center justify-between gap-6" style={{ height: 64 }}>
           <Link to="/" className="flex items-center gap-2 no-underline" style={{ color: "var(--s-ink)" }}>
             <Logo height={24} label={SITE.name} />
@@ -92,7 +85,12 @@ export default function PublicLayout({ children }) {
             )}
           </div>
 
-          <div className="md:hidden">
+          <div className="md:hidden flex items-center gap-2">
+          {!user && (
+            <span className="hidden min-[360px]:block">
+              <Link to="/contact?topic=access" className="btn btn-solid" style={{ padding: ".5rem .8rem", fontSize: ".9rem" }}>Request access</Link>
+            </span>
+          )}
           <button ref={menuButton} type="button" className="btn btn-quiet" style={{ padding: ".5rem" }}
             aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen(o => !o)}>
             {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
@@ -102,7 +100,7 @@ export default function PublicLayout({ children }) {
         </div>
 
         {open && (
-          <nav id="mobile-menu" aria-label="Main" className="md:hidden border-t rule">
+          <nav id="mobile-menu" aria-label="Main" className="mobile-menu md:hidden border-t rule">
             <ul className="wrap py-3 flex flex-col">
               {NAV.map(([label, to]) => (
                 <li key={to}><NavItem to={to} onClick={() => setOpen(false)}><span className="block py-3">{label}</span></NavItem></li>
@@ -135,7 +133,7 @@ export default function PublicLayout({ children }) {
               <h2 className="eyebrow mb-3">{heading}</h2>
               <ul className="flex flex-col gap-2 text-[0.95rem]">
                 {links.map(([label, to]) => (
-                  <li key={label}>{to.startsWith("/#") ? <a href={to}>{label}</a> : <Link to={to}>{label}</Link>}</li>
+                  <li key={label}><Link to={to}>{label}</Link></li>
                 ))}
               </ul>
             </div>

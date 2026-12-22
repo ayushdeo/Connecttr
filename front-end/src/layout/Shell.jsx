@@ -10,6 +10,7 @@ import EmailHub from "../screens/EmailHub";
 import Outreach from "../screens/Outreach";
 import Pipeline from "../screens/Pipeline";
 import DemoSidebar from "../screens/DemoSidebar";
+import { prefersReducedMotion } from "../lib/motion";
 import Logo from "../components/Logo";
 import AppSidebar from "../components/ui/AppSidebar";
 
@@ -42,20 +43,23 @@ const Shell = () => {
     [navigate]
   );
 
-  // The intro splash plays once per browser session, not on every navigation
-  const [showLanding, setShowLanding] = useState(() => !sessionStorage.getItem(SPLASH_KEY));
-  const [phase, setPhase] = useState(0);
+  // A short welcome over the app, once per browser session. The app loads
+  // underneath; any key or click ends it, and reduced motion skips it.
+  const [welcome, setWelcome] = useState(() => !sessionStorage.getItem(SPLASH_KEY) && !prefersReducedMotion());
 
   useEffect(() => {
-    if (!showLanding) return undefined;
     sessionStorage.setItem(SPLASH_KEY, "1");
-    const timers = [
-      setTimeout(() => setPhase(1), 1500),
-      setTimeout(() => setPhase(2), 2500),
-      setTimeout(() => setShowLanding(false), 6000),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [showLanding]);
+    if (!welcome) return undefined;
+    const end = () => setWelcome(false);
+    const timer = setTimeout(end, 1100);
+    window.addEventListener("keydown", end);
+    window.addEventListener("pointerdown", end);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", end);
+      window.removeEventListener("pointerdown", end);
+    };
+  }, [welcome]);
 
   const renderPage = () => {
     switch (activePage) {
@@ -72,47 +76,14 @@ const Shell = () => {
     }
   };
 
-  /* Landing is always dark — it's a cinematic splash, theme-independent */
-  if (showLanding) {
-    return (
-      <div className="dark min-h-screen bg-ink flex items-center justify-center overflow-hidden">
-        <div className="text-center transform -translate-y-32 w-full">
-          <div
-            className={`text-[3.5rem] md:text-[6rem] font-semibold text-mist tracking-wide transition-opacity transform duration-1000 ease-in-out
-              ${phase > 0 ? "opacity-0 scale-95" : "opacity-100 scale-100"}`}
-          >
-            Welcome to
-          </div>
-
-          <div className={`mt-6 flex justify-center text-mist transition-transform duration-700 ${phase > 0 ? "-translate-y-6" : ""}`}>
-            <Logo height="clamp(3.2rem, 11vw, 7rem)" label={BRAND} />
-          </div>
-
-          {phase >= 1 && (
-            <div className="mt-6 text-2xl md:text-3xl text-mist tracking-wide mx-auto w-fit"
-              style={{ animation: "fadein 0.3s ease-in-out 1s forwards" }}>
-              <div className="relative inline-block">
-                <div className="overflow-hidden whitespace-nowrap"
-                  style={{ width: "0ch", animation: "typing 2.5s steps(23, end) 1s forwards" }}>
-                  From Intent to Inbox.
-                </div>
-                <span className="absolute top-0" style={{ animation: "blink 1s step-end infinite", animationDelay: "3.5s", left: "100%", color: "rgb(var(--primary))" }}>|</span>
-              </div>
-            </div>
-          )}
-
-          <style>{`
-            @keyframes typing { from { width: 0ch; } to { width: 23ch; } }
-            @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
-            @keyframes blink  { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
-          `}</style>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-screen font-sans text-mist bg-ink transition-colors duration-200 relative">
+      {welcome && (
+        <div aria-hidden="true" className="welcome dark fixed inset-0 z-[100] bg-ink text-mist flex flex-col items-center justify-center gap-5">
+          <Logo height="clamp(3rem, 8vw, 5rem)" label={BRAND} />
+          <p className="text-xl">From intent to inbox.</p>
+        </div>
+      )}
       <AppSidebar activePage={activePage} setActivePage={setActivePage} />
 
       <div className="flex-1 overflow-y-auto z-10 relative">

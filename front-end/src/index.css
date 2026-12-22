@@ -38,7 +38,10 @@
 /* ── Base ─────────────────────────────────────────────────────────── */
 @layer base {
   html {
-    @apply antialiased scroll-smooth;
+    @apply antialiased;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
   }
 
   body {
@@ -72,6 +75,18 @@
   /* Smooth theme transition on interactive surfaces */
   .theme-surface {
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+}
+
+/* Shell's 1.1s welcome: hold, then fade to the app behind it */
+.welcome { animation: welcome-out 0.3s 0.8s ease-in both; }
+@keyframes welcome-out { to { opacity: 0; } }
+
+/* Less motion on request, in the app as well as the site. Spinners stay: they say "still working". */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin), *::before, *::after {
+    animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
   }
 }
 

@@ -27,6 +27,14 @@ def test_contact_form_stores_request(client, db):
     assert doc["email"] == "maya@studio.example.com" and doc["topic"] == "access" and "website" not in doc
 
 
+def test_contact_form_keeps_the_company_website(client, db):
+    """`website` is the spam trap, so the real field has another name."""
+    r = client.post("/public/contact", json={**GOOD, "topic": "investor", "company_url": " brightstudio.example "})
+    assert r.status_code == 201
+    doc = db.contact_requests.find_one({})
+    assert doc["topic"] == "investor" and doc["company_url"] == "brightstudio.example"
+
+
 def test_contact_form_rejects_bad_input_and_drops_bots(client, db):
     assert client.post("/public/contact", json={**GOOD, "email": "not-an-email"}).status_code == 422
     assert client.post("/public/contact", json={**GOOD, "message": "hi"}).status_code == 422

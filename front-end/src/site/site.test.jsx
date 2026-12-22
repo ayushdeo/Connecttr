@@ -1,9 +1,11 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
 import ApprovalDemo from "./ApprovalDemo";
 import Contact from "./Contact";
 import Pricing from "./Pricing";
+import { Privacy } from "./Legal";
 import { NotFound } from "./StatusPages";
+import PageArrival from "./PageArrival";
 
 jest.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: null, loading: false }) }));
 
@@ -97,4 +99,45 @@ describe("hero entrance", () => {
     render(<ApprovalDemo />);
     expect(intro()).not.toBeInTheDocument();
   });
+});
+
+describe("arriving on a page", () => {
+  const site = (path) => render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/pricing" element={<Pricing />} />
+        <Route path="/contact" element={<Contact />} />
+        <Route path="/privacy" element={<Privacy />} />
+      </Routes>
+      <PageArrival />
+    </MemoryRouter>
+  );
+  beforeEach(() => { window.scrollTo = jest.fn(); Element.prototype.scrollIntoView = jest.fn(); });
+
+  test("following a link puts focus on the new page's heading; first load doesn't", () => {
+    site("/pricing");
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getAllByRole("link", { name: "Request access" })[0]);
+    expect(screen.getByRole("heading", { level: 1, name: "Get in touch" })).toHaveFocus();
+  });
+
+  test("the privacy contents jump to their section", () => {
+    site("/privacy");
+    fireEvent.click(screen.getByRole("link", { name: "How long we keep it" }));
+    expect(screen.getByRole("heading", { name: "How long we keep it" })).toHaveFocus();
+  });
+});
+
+test("early access asks for a website; investor messages don't, or send one", async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ ok: true }) });
+  at(<Contact />, "/contact");
+  fireEvent.change(screen.getByLabelText(/company website/i), { target: { value: "studio.example" } });
+  fireEvent.change(screen.getByLabelText(/topic/i), { target: { value: "investor" } });
+  expect(screen.queryByLabelText(/company website/i)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: "Sam" } });
+  fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "sam@fund.example.com" } });
+  fireEvent.change(screen.getByLabelText(/message/i), { target: { value: "Could we see a demo?" } });
+  fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+  await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument());
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ topic: "investor", company_url: "" });
 });

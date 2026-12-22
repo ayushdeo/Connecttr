@@ -10,6 +10,7 @@ import Pricing from "./site/Pricing";
 import Contact from "./site/Contact";
 import { Privacy, Terms, AcceptableUse, Cookies, Security, Accessibility } from "./site/Legal";
 import { NotFound, Forbidden } from "./site/StatusPages";
+import PageArrival from "./site/PageArrival";
 
 const APP_PATHS = ["/dashboard", "/campaigns", "/outreach", "/email-hub", "/emailhub", "/pipeline", "/analytics", "/settings", "/demo"];
 
@@ -50,6 +51,7 @@ export default function App() {
 
             <Route path="*" element={<NotFound />} />
           </Routes>
+          <PageArrival />
         </ErrorBoundary>
       </BrowserRouter>
     </AuthProvider>

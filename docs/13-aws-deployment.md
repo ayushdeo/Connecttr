@@ -79,7 +79,7 @@ session cookies are `SameSite=Lax`.
    scp deploy/backup.env.example ubuntu@<ip>:/opt/connecttr/backup.env
    ssh ubuntu@<ip> 'chmod 600 /opt/connecttr/backup.env && nano /opt/connecttr/backup.env'
    ```
-7. **GitHub.** Repository variable `LIGHTSAIL_HOST` = the static IP; repository secret
+7. **GitHub.** Repository variable `LIGHTSAIL_HOST` = the static IP; optional `SITE_URL` = the full site address (`https://…`), used for link-preview images; repository secret
    `LIGHTSAIL_SSH_KEY` = the contents of `connecttr-deploy` (the private key). Create a
    `production` environment if you want a required reviewer before deploys.
 8. **Deploy.** Actions → **Deploy to Lightsail** → Run workflow. It builds the three
