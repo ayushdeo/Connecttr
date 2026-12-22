@@ -316,3 +316,15 @@ def test_booking_ids_are_always_text(db, two_orgs):
     db.meetings.insert_one({"org_id": two_orgs["org_a"], "external_id": "real", "status": "booked"})
     handle_calcom(two_orgs["org_a"], {"triggerEvent": "BOOKING_CANCELLED", "payload": {"uid": {"$ne": None}}})
     assert db.meetings.find_one({})["status"] == "booked"
+
+
+def test_cancellation_without_a_booking_id_changes_nothing(db, two_orgs):
+    from app.api.meetings import handle_calcom
+    org = two_orgs["org_a"]
+    db.meetings.insert_one({"org_id": org, "id": "manual", "external_id": None, "status": "booked"})
+    db.meetings.insert_one({"org_id": org, "id": "cal", "external_id": "abc", "status": "booked"})
+    assert handle_calcom(org, {"triggerEvent": "BOOKING_CANCELLED", "payload": {}})["status"] == "ignored"
+    assert db.meetings.count_documents({"status": "booked"}) == 2
+    handle_calcom(org, {"triggerEvent": "BOOKING_CANCELLED", "payload": {"uid": "abc"}})
+    assert db.meetings.find_one({"id": "cal"})["status"] == "cancelled"
+    assert db.meetings.find_one({"id": "manual"})["status"] == "booked"

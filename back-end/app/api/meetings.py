@@ -123,6 +123,8 @@ def handle_calcom(org_id: str, data: dict) -> dict:
         if email:
             lead = leads.find_one({"org_id": org_id, "email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
     if trigger == "BOOKING_CANCELLED":
+        if not uid:  # would match meetings added by hand, which have no external id
+            return {"ok": True, "status": "ignored"}
         meetings_col().update_one({"org_id": org_id, "external_id": uid},
                                   {"$set": {"status": "cancelled", "updated_at": datetime.utcnow()}})
         if lead:
