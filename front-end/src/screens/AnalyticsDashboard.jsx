@@ -80,7 +80,7 @@ export default function AnalyticsDashboard({ onNavigate }) {
                     <div className="flex p-1 bg-midnight-plum/50 rounded-lg border border-overlay/10">
                         {[30, 90, 365].map(d => (
                             <button key={d} onClick={() => setDays(d)}
-                                className={`px-3 py-1 text-xs rounded-md font-semibold ${days === d ? "bg-royal-amethyst text-white" : "text-soft-violet hover:text-mist"}`}>
+                                className={`px-3 py-1 text-xs rounded-md font-semibold ${days === d ? "bg-royal-amethyst text-on-primary" : "text-soft-violet hover:text-mist"}`}>
                                 {d === 365 ? "1y" : `${d}d`}
                             </button>
                         ))}
@@ -218,7 +218,7 @@ export default function AnalyticsDashboard({ onNavigate }) {
                                                 <span className={`text-lg font-bold ${lead.score > 75 ? "text-emerald-400" : lead.score > 50 ? "text-amber-400" : "text-rose-400"}`}>
                                                     {lead.score}
                                                 </span>
-                                                <span className="text-[10px] uppercase text-soft-violet/50 font-bold tracking-wider">Metric</span>
+                                                <span className="text-[10px] uppercase text-soft-violet font-bold tracking-wider">Metric</span>
                                             </div>
                                         </td>
                                         <td className="py-5 pr-4">
@@ -229,14 +229,14 @@ export default function AnalyticsDashboard({ onNavigate }) {
                                                     </span>
                                                 ))}
                                                 {(!lead.match_reasons || lead.match_reasons.length === 0) && (
-                                                    <span className="text-xs text-mist/30 italic">No explicit signals mapped.</span>
+                                                    <span className="text-xs text-soft-violet italic">No explicit signals mapped.</span>
                                                 )}
                                             </div>
                                         </td>
                                         <td className="py-5 pr-6 text-right align-middle">
                                             <button 
                                                 onClick={() => handleDraftClick(lead.id)}
-                                                className="px-4 py-2 bg-overlay/5 hover:bg-royal-amethyst hover:text-white border border-overlay/10 hover:border-royal-amethyst rounded-xl transition-all text-xs font-bold text-mist inline-flex items-center gap-2 shadow-lg shadow-transparent hover:shadow-royal-amethyst/20"
+                                                className="px-4 py-2 bg-overlay/5 hover:bg-royal-amethyst hover:text-on-primary border border-overlay/10 hover:border-royal-amethyst rounded-xl transition-all text-xs font-bold text-mist inline-flex items-center gap-2 shadow-lg shadow-transparent hover:shadow-royal-amethyst/20"
                                             >
                                                 Draft Email <ArrowUpRight size={14} />
                                             </button>
@@ -266,7 +266,7 @@ function pctOf(v) {
 const Spinner = () => <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-royal-amethyst" /></div>;
 
 const EmptyState = ({ text }) => (
-    <div className="flex-1 flex items-center justify-center text-sm text-soft-violet/70 italic py-8">{text}</div>
+    <div className="flex-1 flex items-center justify-center text-sm text-soft-violet italic py-8">{text}</div>
 );
 
 const Panel = ({ title, sub, children }) => (
@@ -365,7 +365,7 @@ const StatCard = ({ label, value, hint, icon }) => (
         <div>
             <p className="text-2xl font-bold text-mist mb-1 tabular-nums">{value}</p>
             <p className="text-xs font-semibold text-soft-violet uppercase tracking-wider">{label}</p>
-            {hint && <p className="text-[11px] text-soft-violet/70 mt-1">{hint}</p>}
+            {hint && <p className="text-[11px] text-soft-violet mt-1">{hint}</p>}
         </div>
     </div>
 );

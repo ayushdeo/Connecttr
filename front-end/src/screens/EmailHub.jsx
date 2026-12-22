@@ -67,12 +67,12 @@ const MessageCard = ({ message, isLatest, senderName }) => {
         {/* Avatar & Sender Info (Outside bubble for clean look) */}
         <div className={`flex items-end gap-3 mb-2 ${isOutbound ? "flex-row-reverse" : "flex-row"}`}>
           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shadow-lg
-            ${isOutbound ? "bg-royal-amethyst text-white" : "bg-slate border border-overlay/10 text-soft-violet"}`}>
+            ${isOutbound ? "bg-royal-amethyst text-on-primary" : "bg-slate border border-overlay/10 text-soft-violet"}`}>
             {isOutbound ? "You" : senderName.charAt(0)}
           </div>
           <div className={`flex flex-col text-xs ${isOutbound ? "items-end" : "items-start"}`}>
             <span className="font-bold text-mist">{isOutbound ? "You" : senderName}</span>
-            <span className="text-soft-violet/60">
+            <span className="text-soft-violet">
               {new Date(message.created_at * 1000).toLocaleString(undefined, {
                 weekday: 'short', hour: 'numeric', minute: 'numeric'
               })}
@@ -83,7 +83,7 @@ const MessageCard = ({ message, isLatest, senderName }) => {
         {/* Bubble */}
         <div className={`rounded-2xl p-5 shadow-xl border backdrop-blur-sm relative overflow-hidden
           ${isOutbound
-            ? 'bg-gradient-to-br from-royal-amethyst/20 to-midnight-plum/80 border-royal-amethyst/30 text-mist rounded-tr-sm'
+            ? 'bg-royal-amethyst/15 border-royal-amethyst/30 text-mist rounded-tr-sm'
             : 'bg-slate/60 border-overlay/5 text-mist rounded-tl-sm'
           }
         `}>
@@ -104,13 +104,13 @@ const MessageCard = ({ message, isLatest, senderName }) => {
               {!expanded ? (
                 <button
                   onClick={() => setExpanded(true)}
-                  className="flex items-center gap-2 text-xs text-soft-violet/50 hover:text-soft-violet transition-colors"
+                  className="flex items-center gap-2 text-xs text-soft-violet hover:text-soft-violet transition-colors"
                 >
                   <MoreHorizontal size={14} /> Show quoted message
                 </button>
               ) : (
                 <div className="animate-in fade-in slide-in-from-top-2 duration-300">
-                  <div className="pl-3 border-l-2 border-overlay/10 text-xs text-soft-violet/60 whitespace-pre-wrap font-mono leading-tight">
+                  <div className="pl-3 border-l-2 border-overlay/10 text-xs text-soft-violet whitespace-pre-wrap font-mono leading-tight">
                     {quoted}
                   </div>
                   <button
@@ -130,7 +130,7 @@ const MessageCard = ({ message, isLatest, senderName }) => {
         {message.events && message.events.length > 0 && (
           <div className={`mt-3 flex flex-wrap gap-2 ${isOutbound ? "justify-end" : "justify-start"}`}>
             {message.events.map((ev, i) => (
-              <div key={i} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-overlay/5 border border-overlay/5 text-[10px] text-soft-violet/80 shadow-sm">
+              <div key={i} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-overlay/5 border border-overlay/5 text-[10px] text-soft-violet shadow-sm">
                 {ev.RecordType === "Open" && <MailOpen size={10} className="text-amber-400" />}
                 {ev.RecordType === "Click" && <MousePointer2 size={10} className="text-emerald-400" />}
                 {ev.RecordType === "Delivery" && <div className="w-1.5 h-1.5 rounded-full bg-slate-500" />}
@@ -458,13 +458,13 @@ const EmailHub = ({ onNavigate }) => {
             <h2 className="font-bold text-mist flex items-center gap-2">
               <Inbox size={18} className="text-royal-amethyst" /> Inbox
             </h2>
-            <button onClick={startNewEmail} className="p-2 bg-royal-amethyst hover:bg-royal-amethyst/80 rounded-lg text-white transition-all shadow-lg shadow-royal-amethyst/20">
+            <button onClick={startNewEmail} className="p-2 bg-royal-amethyst hover:bg-royal-amethyst/80 rounded-lg text-on-primary transition-all shadow-lg shadow-royal-amethyst/20">
               <Plus size={18} />
             </button>
           </div>
 
           <div className="relative group">
-            <Search className="absolute left-3 top-2.5 text-soft-violet/50 group-focus-within:text-royal-amethyst transition-colors" size={14} />
+            <Search className="absolute left-3 top-2.5 text-soft-violet group-focus-within:text-royal-amethyst transition-colors" size={14} />
             <input
               className="w-full bg-midnight-plum/50 border border-overlay/5 rounded-lg pl-9 pr-3 py-2 text-sm text-mist focus:outline-none focus:border-royal-amethyst/50 transition-all placeholder:text-mist/20"
               placeholder="Search leads..."
@@ -478,7 +478,7 @@ const EmailHub = ({ onNavigate }) => {
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`flex-1 text-[10px] py-1.5 rounded-md transition-all font-medium ${filter === f ? "bg-royal-amethyst text-white shadow" : "text-soft-violet hover:text-mist hover:bg-overlay/5"}`}
+                className={`flex-1 text-[10px] py-1.5 rounded-md transition-all font-medium ${filter === f ? "bg-royal-amethyst text-on-primary shadow" : "text-soft-violet hover:text-mist hover:bg-overlay/5"}`}
               >
                 {f}{f === "Needs reply" && openReplies.length > 0 ? ` (${new Set(openReplies.map(m => m.lead_id)).size})` : ""}
               </button>
@@ -490,7 +490,7 @@ const EmailHub = ({ onNavigate }) => {
           {loadingLeads ? (
             <div className="p-8 text-center text-soft-violet"><Loader2 className="animate-spin mx-auto mb-2 text-royal-amethyst" />Loading...</div>
           ) : filteredLeads.length === 0 ? (
-            <div className="p-8 text-center text-mist/30 italic text-sm">No conversations found</div>
+            <div className="p-8 text-center text-soft-violet italic text-sm">No conversations found</div>
           ) : (
             filteredLeads.map(lead => (
               <div
@@ -501,10 +501,10 @@ const EmailHub = ({ onNavigate }) => {
                 `}
               >
                 <div className="flex justify-between mb-1">
-                  <span className={`font-semibold text-sm truncate ${selectedLead?.id === lead.id ? "text-white" : "text-mist"}`}>
+                  <span className={`font-semibold text-sm truncate ${selectedLead?.id === lead.id ? "text-mist" : "text-mist"}`}>
                     {lead.name || "Unknown"}
                   </span>
-                  <span className="text-[10px] text-soft-violet/70">
+                  <span className="text-[10px] text-soft-violet">
                     {new Date(lead.created_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </span>
                 </div>
@@ -557,10 +557,10 @@ const EmailHub = ({ onNavigate }) => {
                 </div>
               )}
               <div className="text-right">
-                <div className="text-xl font-bold bg-gradient-to-br from-royal-amethyst to-soft-violet bg-clip-text text-transparent">
+                <div className="text-xl font-bold text-royal-amethyst">
                   {Math.round(selectedLead.score || 0)}
                 </div>
-                <span className="text-[9px] text-soft-violet/50 uppercase tracking-widest font-semibold">Intent Score</span>
+                <span className="text-[9px] text-soft-violet uppercase tracking-widest font-semibold">Intent Score</span>
               </div>
             </div>
 
@@ -591,8 +591,8 @@ const EmailHub = ({ onNavigate }) => {
             <div className="w-24 h-24 rounded-full bg-overlay/5 flex items-center justify-center mb-6 animate-pulse">
               <Inbox size={48} className="opacity-50" />
             </div>
-            <p className="text-lg font-medium text-mist/50">Select a conversation</p>
-            <p className="text-sm mt-2">or press "+" to compose a new email</p>
+            <p className="text-lg font-medium text-soft-violet">Select a conversation</p>
+            <p className="text-sm mt-2 text-soft-violet">or press "+" to compose a new email</p>
           </div>
         )}
       </div>
@@ -701,7 +701,7 @@ const EmailHub = ({ onNavigate }) => {
                         key={k}
                         type="button"
                         onClick={() => setSelectedDraft(k)}
-                        className={`flex-1 py-1.5 text-xs rounded-md border font-medium transition-all ${selectedDraft === k ? "bg-royal-amethyst border-royal-amethyst text-white shadow" : "border-transparent text-slate-400 hover:text-mist hover:bg-overlay/5"}`}
+                        className={`flex-1 py-1.5 text-xs rounded-md border font-medium transition-all ${selectedDraft === k ? "bg-royal-amethyst border-royal-amethyst text-on-primary shadow" : "border-transparent text-slate-400 hover:text-mist hover:bg-overlay/5"}`}
                       >
                         Draft {k}
                       </button>
@@ -727,7 +727,7 @@ const EmailHub = ({ onNavigate }) => {
               <button
                 type="submit"
                 disabled={sending || !composer.to_email || !composer.body}
-                className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-royal-amethyst to-purple-600 hover:from-purple-600 hover:to-royal-amethyst text-white py-3 rounded-xl font-bold transition-all shadow-lg shadow-royal-amethyst/30 hover:shadow-royal-amethyst/50 disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-0.5 active:translate-y-0"
+                className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/90 text-on-primary py-3 rounded-xl font-bold transition-all shadow-lg shadow-royal-amethyst/30 hover:shadow-royal-amethyst/50 disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-0.5 active:translate-y-0"
               >
                 {sending ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
                 {selectedLead ? "Send Reply" : "Send Email"}

@@ -50,7 +50,7 @@ export default function Home() {
   return (
     <PublicLayout>
       {/* Hero */}
-      <section aria-labelledby="hero-title" className="hero">
+      <section aria-labelledby="hero-title" className="hero navy">
         <div className="wrap pt-12 pb-16 md:pt-16 md:pb-24 grid gap-16 lg:gap-14 lg:grid-cols-[1.08fr_1fr] items-center">
           <div className="min-w-0">
             <h1 id="hero-title" className="serif">
@@ -81,7 +81,7 @@ export default function Home() {
           <ol className="mt-10 grid gap-x-10 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
             {STEPS.map((s, i) => (
               <li key={s.label} className="border-t pt-4" style={{ borderColor: "var(--s-ink)" }}>
-                <p className="mono text-[0.8rem] muted">{String(i + 1).padStart(2, "0")} · {s.label}</p>
+                <p className="mono text-[0.8rem]" style={{ color: "var(--s-accent)" }}>{String(i + 1).padStart(2, "0")} · {s.label}</p>
                 <h3 className="font-semibold mt-1.5 text-[1.1rem]">{s.title}</h3>
                 <p className="muted mt-2 text-[0.98rem]">{s.body}</p>
               </li>

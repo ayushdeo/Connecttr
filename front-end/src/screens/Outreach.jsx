@@ -99,7 +99,7 @@ export default function Outreach({ onNavigate }) {
       <div className="flex gap-1 p-1 bg-midnight-plum/40 rounded-xl border border-overlay/5 w-fit">
         {[["queue", "Approval queue"], ["add", "Add leads"]].map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === k ? "bg-royal-amethyst text-white shadow" : "text-soft-violet hover:text-mist"}`}>
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === k ? "bg-royal-amethyst text-on-primary shadow" : "text-soft-violet hover:text-mist"}`}>
             {label}
           </button>
         ))}
@@ -183,8 +183,8 @@ function Queue({ campaignId, onAdd }) {
         {FILTERS.map(f => (
           <button key={f} onClick={() => { setFilter(f); setSelected(new Set()); }}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all
-              ${filter === f ? "bg-royal-amethyst text-white border-royal-amethyst" : "border-overlay/10 text-soft-violet hover:text-mist"}`}>
-            {STATUS[f].label} <span className="opacity-70">{(data.counts[f] || 0) + (f === "approved" ? (data.counts.sending || 0) : 0)}</span>
+              ${filter === f ? "bg-royal-amethyst text-on-primary border-royal-amethyst" : "border-overlay/10 text-soft-violet hover:text-mist"}`}>
+            {STATUS[f].label} <span className="font-normal">{(data.counts[f] || 0) + (f === "approved" ? (data.counts.sending || 0) : 0)}</span>
           </button>
         ))}
       </div>
@@ -196,11 +196,11 @@ function Queue({ campaignId, onAdd }) {
               checked={allIds.length > 0 && allIds.every(id => selected.has(id))} onChange={() => toggle(allIds)} />
             Select all
           </label>
-          <span className="text-xs text-soft-violet/70">{selected.size} selected</span>
+          <span className="text-xs text-soft-violet">{selected.size} selected</span>
           <div className="flex-1" />
           {filter === "draft" && (
             <button disabled={!selected.size || busy} onClick={() => act("/sequences/approve", "approve")}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-royal-amethyst text-white text-sm font-semibold disabled:opacity-40">
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-royal-amethyst text-on-primary text-sm font-semibold disabled:opacity-40">
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve
             </button>
           )}
@@ -293,8 +293,8 @@ function StepRow({ msg, onSaved }) {
       <div className="flex items-center gap-3 mb-2 text-xs">
         <span className="font-bold text-soft-violet uppercase tracking-wider">Step {msg.step}</span>
         <span className={`px-2 py-0.5 rounded-full border font-semibold ${STATUS[msg.status]?.cls}`}>{STATUS[msg.status]?.label}</span>
-        <span className="flex items-center gap-1 text-soft-violet/80"><Clock size={11} /> {when}</span>
-        {msg.source === "ai" && <span className="flex items-center gap-1 text-soft-violet/60"><Sparkles size={11} /> AI draft</span>}
+        <span className="flex items-center gap-1 text-soft-violet"><Clock size={11} /> {when}</span>
+        {msg.source === "ai" && <span className="flex items-center gap-1 text-soft-violet"><Sparkles size={11} /> AI draft</span>}
         <div className="flex-1" />
         {editable && !editing && (
           <button onClick={() => setEditing(true)} className="flex items-center gap-1 text-soft-violet hover:text-mist">
@@ -320,7 +320,7 @@ function StepRow({ msg, onSaved }) {
             <div className="flex-1" />
             {err && <span className="text-xs text-rose-300">{err}</span>}
             <button onClick={() => setEditing(false)} className="text-sm text-soft-violet hover:text-mist px-3 py-1.5">Discard</button>
-            <button onClick={save} disabled={saving} className="flex items-center gap-2 text-sm bg-royal-amethyst text-white px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50">
+            <button onClick={save} disabled={saving} className="flex items-center gap-2 text-sm bg-royal-amethyst text-on-primary px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50">
               {saving && <Loader2 size={12} className="animate-spin" />} Save
             </button>
           </div>
@@ -406,7 +406,7 @@ function AddLeads({ campaignId, settings, onDone }) {
         </label>
         <div className="flex-1" />
         <button onClick={run} disabled={!picked.size || !sender || !!progress}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-royal-amethyst to-purple-600 text-white font-bold text-sm disabled:opacity-40 shadow-lg shadow-royal-amethyst/20">
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-royal-amethyst text-on-primary font-bold text-sm disabled:opacity-40 shadow-lg shadow-royal-amethyst/20">
           {progress ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
           {progress ? `Writing ${progress.done}/${progress.total}…` : `Write sequences for ${picked.size || ""} lead${picked.size === 1 ? "" : "s"}`}
         </button>
@@ -445,7 +445,7 @@ function AddLeads({ campaignId, settings, onDone }) {
                   <div className="font-medium text-mist truncate">{r.name || r.email || "Unknown"}</div>
                   <div className="text-xs text-soft-violet truncate">{[r.role, r.company, r.email].filter(Boolean).join(" · ")}</div>
                 </div>
-                <span className="text-xs text-soft-violet/80 text-right">
+                <span className="text-xs text-soft-violet text-right">
                   {r.blocked || (started.length ? `Sequence: ${started.map(s => STATUS[s]?.label || s).join(", ")}` : "")}
                 </span>
                 <span className={`w-10 text-right font-bold ${r.score > 75 ? "text-emerald-400" : r.score > 50 ? "text-amber-400" : "text-soft-violet"}`}>

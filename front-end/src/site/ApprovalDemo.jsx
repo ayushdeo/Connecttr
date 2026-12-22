@@ -97,7 +97,7 @@ export default function ApprovalDemo() {
             )}
           </Sheet>
           <div className="flex flex-wrap gap-2 border-t rule px-5 py-3">
-            <button ref={approve} type="button" className="btn btn-primary" onClick={() => decide("approved")}>Approve</button>
+            <button ref={approve} type="button" className="btn btn-solid" onClick={() => decide("approved")}>Approve</button>
             <button type="button" className="btn btn-quiet" onClick={() => setEditing(v => !v)}>{editing ? "Done" : "Edit"}</button>
             <button type="button" className="btn btn-quiet" onClick={() => decide("cancelled")}>Cancel</button>
           </div>

@@ -1,16 +1,18 @@
 /* Public site styles. Fonts (IBM Plex, self-hosted) are imported in index.js. */
 
 .site {
-  --s-paper: #faf9f6;
-  --s-paper-2: #f2f0ea;
-  --s-ink: #17141d;
-  --s-ink-2: #4a4554;      /* 8.9:1 on paper */
-  --s-rule: #dcd8cf;
-  --s-accent: #5b2ab8;     /* 8.1:1 on paper; links, focus, one CTA */
-  --s-accent-ink: #ffffff;
-  --s-mark: #e9e2f7;
-  --s-ok: #1d6b3a;
-  --s-warn: #8a4b00;
+  /* light: navy on cream */
+  --s-paper: #f4ede0;
+  --s-paper-2: #eae1d0;
+  --s-ink: #14213d;
+  --s-ink-2: #4a5470;      /* 6.5:1 on cream */
+  --s-rule: #d3c8b3;
+  --s-accent: #a83426;     /* coral deepened for text and focus rings, 5.7:1; raw coral is 2.4:1 on cream */
+  --s-cta: #ff6b5b;        /* coral fill, always with navy text (5.7:1) */
+  --s-cta-ink: #14213d;
+  --s-mark: #ffd8cf;
+  --s-ok: #17603a;
+  --s-warn: #854400;
   background: var(--s-paper);
   color: var(--s-ink);
   font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -20,18 +22,22 @@
   display: flex;
   flex-direction: column;
 }
-.dark .site {
-  --s-paper: #121016;
-  --s-paper-2: #1b1820;
-  --s-ink: #efecf3;
-  --s-ink-2: #b9b3c4;      /* 9.4:1 */
-  --s-rule: #2f2b37;
-  --s-accent: #c3a8ff;     /* 9.6:1 */
-  --s-accent-ink: #17141d;
-  --s-mark: #2a2238;
+/* cream on navy: the whole site in the dark theme, and the header, hero and footer in both */
+.dark .site, .site .navy {
+  --s-paper: #14213d;
+  --s-paper-2: #1c2c4f;
+  --s-ink: #f4ede0;
+  --s-ink-2: #c3c5cf;      /* 9:1 */
+  --s-rule: #34466f;
+  --s-accent: #ff7d6e;
+  --s-mark: #3a3357;
   --s-ok: #7fd39b;
   --s-warn: #f0b45c;
 }
+.site .navy { background: var(--s-paper); color: var(--s-ink); }
+.site footer.navy { background: #0f1930; }
+.site footer.navy a { color: var(--s-ink); text-decoration: none; }
+.site footer.navy a:hover { text-decoration: underline; }
 .site .serif { font-family: "IBM Plex Serif", Georgia, serif; font-weight: 500; letter-spacing: -0.01em; }
 .site .mono { font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .site a { color: var(--s-accent); text-underline-offset: 3px; }
@@ -50,8 +56,11 @@
   padding: .6rem 1.1rem; border-radius: 6px; font-weight: 600; font-size: .95rem;
   text-decoration: none; border: 1px solid transparent; cursor: pointer; line-height: 1.2;
 }
-.site .btn-primary { background: var(--s-accent); color: var(--s-accent-ink); }
+.site .btn-primary { background: var(--s-cta); color: var(--s-cta-ink); }
 .site .btn-primary:hover { filter: brightness(1.08); text-decoration: none; }
+/* second in line: solid cream (or navy on cream), so coral stays the one thing to press */
+.site .btn-solid { background: var(--s-ink); color: var(--s-paper); }
+.site .btn-solid:hover { opacity: .9; text-decoration: none; }
 .site .btn-quiet { background: transparent; color: var(--s-ink); border-color: var(--s-rule); }
 .site .btn-quiet:hover { border-color: var(--s-ink-2); text-decoration: none; }
 .site .btn:disabled { opacity: .6; cursor: not-allowed; }
@@ -97,41 +106,32 @@
 /* the skip link moves focus to <main>; no ring needed on that programmatic target */
 .site main[tabindex="-1"]:focus { outline: none; }
 
-/* ---- Home hero: a violet desk, a pile of letters. Same colours in both themes. ---- */
-.site .hero {
-  --s-ink: #ffffff;
-  --s-ink-2: #ddd1ff;
-  --s-rule: #8a68e0;
-  --s-accent: #ffc83d;      /* marigold: the one thing to press */
-  --s-accent-ink: #1d1036;
-  background: #4a1fb0;
-  color: var(--s-ink);
-  overflow: hidden;         /* sheets leave the pile sideways */
-}
+/* ---- Home hero: a pile of letters on the navy desk ---- */
+.site .hero { overflow: hidden; }   /* sheets leave the pile sideways */
 .site .hero h1 { font-size: clamp(2.3rem, 4.4vw, 3.3rem); line-height: 1.08; letter-spacing: -0.022em; text-wrap: pretty; }
-.site .hero-lede { font-size: 1.2rem; color: #ece5ff; }
+.site .hero-lede { font-size: 1.2rem; color: var(--s-ink); }
 .site .hero-note { font-size: .95rem; color: var(--s-ink-2); }
 .site .btn-lg { min-height: 52px; padding: .8rem 1.5rem; font-size: 1.05rem; }
 
 .site .pile { position: relative; }
 .site .sheet {
-  --s-paper: #fffdf8; --s-ink: #17141d; --s-ink-2: #565064; --s-rule: #e4dfd5; --s-accent: #5b2ab8; --s-accent-ink: #ffffff;
+--s-paper: #f4ede0; --s-ink: #14213d; --s-ink-2: #4a5470; --s-rule: #d3c8b3; --s-accent: #a83426;
   background: var(--s-paper); color: var(--s-ink); border-radius: 6px;
 }
 .site .sheet-top, .site .sheet-gone { display: flex; flex-direction: column; min-height: 34rem; }
-.site .sheet-top { position: relative; z-index: 2; box-shadow: 0 2px 0 #2c0f75, 0 30px 60px -20px #1c0752; }
+.site .sheet-top { position: relative; z-index: 2; box-shadow: 0 24px 48px -18px #060b18; }
 .site .sheet-back { position: absolute; inset: 0; }
-.site .sheet-2 { background: #ffc83d; z-index: 1; transform: rotate(3.2deg); animation: fan-2 .7s cubic-bezier(.2,.9,.3,1.15) both; }
-.site .sheet-3 { background: #c9b4ff; z-index: 0; transform: rotate(-3.4deg); animation: fan-3 .7s cubic-bezier(.2,.9,.3,1.15) both; }
+.site .sheet-2 { background: #ff6b5b; z-index: 1; transform: rotate(3.2deg); animation: fan-2 .7s cubic-bezier(.2,.9,.3,1.15) both; }
+.site .sheet-3 { background: #cbbfa7; z-index: 0; transform: rotate(-3.4deg); animation: fan-3 .7s cubic-bezier(.2,.9,.3,1.15) both; }
 .site .sheet-done { justify-content: center; align-items: flex-start; padding: 2rem; }
 .site .sheet-gone { position: absolute; inset: 0; z-index: 3; pointer-events: none; animation: leave .65s cubic-bezier(.5,0,.8,.4) forwards; }
 .site .sheet-gone.cancelled { animation-name: drop; }
 .site .stamp {
   position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%) rotate(-9deg);
-  padding: .3rem 1.1rem; border: 4px solid currentColor; border-radius: 6px; color: #1d6b3a; background: #fffdf8;
+  padding: .3rem 1.1rem; border: 4px solid currentColor; border-radius: 6px; color: #14213d; background: #f4ede0;
   font-family: "IBM Plex Serif", Georgia, serif; font-weight: 500; font-size: 2.1rem;
 }
-.site .cancelled .stamp { color: #a3261c; }
+.site .cancelled .stamp { color: #a83426; }
 @keyframes fan-2 { from { transform: rotate(0); } }
 @keyframes fan-3 { from { transform: rotate(0); } }
 @keyframes leave { 0%, 35% { transform: none; opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(55%, -45%) rotate(14deg); opacity: 0; } }

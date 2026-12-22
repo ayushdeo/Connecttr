@@ -247,7 +247,7 @@ export default function OrganizationSettings() {
                             <button
                                 type="submit"
                                 disabled={inviting || !inviteEmail}
-                                className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/80 text-white font-medium py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/80 text-on-primary font-medium py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {inviting ? (
                                     <span className="animate-pulse">Sending...</span>
@@ -267,7 +267,7 @@ export default function OrganizationSettings() {
                             <ShieldAlert size={16} className="text-amber-400" />
                             Role Permissions
                         </h4>
-                        <ul className="space-y-2 list-inside list-disc opacity-80 pl-1">
+                        <ul className="space-y-2 list-inside list-disc pl-1">
                             <li><strong>Members</strong> can run campaigns and view analytics.</li>
                             <li><strong>Admins</strong> can invite peers and manage settings.</li>
                             <li><strong>Owners</strong> govern billing, domains, and transfer ownership.</li>
@@ -303,11 +303,11 @@ const MemberRow = ({ member, currentUser, onRemove, onChangeRole }) => {
         <div className="flex items-center justify-between p-5 hover:bg-overlay/[0.02] transition-colors">
             <div className="flex items-center gap-4">
                 {/* Avatar */}
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-royal-amethyst shrink-0 to-midnight-plum flex items-center justify-center border border-overlay/10 overflow-hidden">
+                <div className="w-10 h-10 rounded-full bg-midnight-plum shrink-0 flex items-center justify-center border border-overlay/10 overflow-hidden">
                     {member.picture ? (
                         <img src={member.picture} alt={member.name} className="w-full h-full object-cover" />
                     ) : (
-                        <span className="text-white font-bold">{member.name?.charAt(0).toUpperCase() || member.email.charAt(0).toUpperCase()}</span>
+                        <span className="text-mist font-bold">{member.name?.charAt(0).toUpperCase() || member.email.charAt(0).toUpperCase()}</span>
                     )}
                 </div>
 

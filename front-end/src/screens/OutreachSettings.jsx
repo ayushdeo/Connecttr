@@ -192,7 +192,7 @@ export default function OutreachSettings() {
           <label className={labelCls} htmlFor="os-address">Postal address</label>
           <input id="os-address" className={input} disabled={!canEdit} value={form.postal_address || ""}
             onChange={e => set("postal_address", e.target.value)} placeholder="123 Main St, Los Angeles, CA 90012" />
-          <p className="text-[11px] text-soft-violet/70 mt-1">Required by law in every cold email (CAN-SPAM). Goes in the footer with the unsubscribe link.</p>
+          <p className="text-[11px] text-soft-violet mt-1">Required by law in every cold email (CAN-SPAM). Goes in the footer with the unsubscribe link.</p>
         </div>
       </div>
 
@@ -206,7 +206,7 @@ export default function OutreachSettings() {
                 <div className="text-sm text-mist truncate">{m.name ? `${m.name} · ` : ""}{m.email}</div>
                 {m.status === "reconnect"
                   ? <div className="text-[11px] text-rose-600 dark:text-rose-300 flex items-center gap-1"><AlertTriangle size={12} /> Google access expired. Sends from it are on hold.</div>
-                  : <div className="text-[11px] text-soft-violet/70">Connected{m.connected_at ? ` ${new Date(m.connected_at).toLocaleDateString()}` : ""}</div>}
+                  : <div className="text-[11px] text-soft-violet">Connected{m.connected_at ? ` ${new Date(m.connected_at).toLocaleDateString()}` : ""}</div>}
               </div>
               {canEdit && m.status === "reconnect" && (
                 <button onClick={connectGmail} className="text-xs font-semibold text-royal-amethyst hover:underline">Reconnect</button>
@@ -218,11 +218,11 @@ export default function OutreachSettings() {
             </div>
           ))}
           <button onClick={connectGmail} disabled={connecting}
-            className="flex items-center gap-2 text-sm font-semibold px-3 py-2 rounded-lg bg-royal-amethyst text-white hover:opacity-90 disabled:opacity-60">
+            className="flex items-center gap-2 text-sm font-semibold px-3 py-2 rounded-lg bg-royal-amethyst text-on-primary hover:opacity-90 disabled:opacity-60">
             {connecting ? <Loader2 size={14} className="animate-spin" /> : <Mail size={14} />}
             Connect Gmail or Google Workspace
           </button>
-          <p className="text-[11px] text-soft-violet/70">
+          <p className="text-[11px] text-soft-violet">
             Emails go out from your own mailbox, show in its Sent folder, and replies come back to it. Connecttr checks those threads every few minutes for replies.
             Keep cold volume low per mailbox (the daily cap applies to each).
           </p>
@@ -250,7 +250,7 @@ export default function OutreachSettings() {
               <Plus size={14} /> Add sender
             </button>
           )}
-          <p className="text-[11px] text-soft-violet/70">Connected mailboxes are added here automatically. Any other address is only sent through Email Hub's provider (Postmark), which needs that domain verified.</p>
+          <p className="text-[11px] text-soft-violet">Connected mailboxes are added here automatically. Any other address is only sent through Email Hub's provider (Postmark), which needs that domain verified.</p>
         </div>
       </div>
 
@@ -264,7 +264,7 @@ export default function OutreachSettings() {
         <label className={labelCls} htmlFor="os-booking">Booking link</label>
         <input id="os-booking" className={input} disabled={!canEdit} value={form.booking_url || ""}
           onChange={e => set("booking_url", e.target.value)} placeholder="https://cal.com/you/intro" />
-        <p className="text-[11px] text-soft-violet/70 mt-1">AI answers to interested replies offer this link.</p>
+        <p className="text-[11px] text-soft-violet mt-1">AI answers to interested replies offer this link.</p>
         {canEdit && (
           <div className="mt-3 p-3 rounded-lg bg-overlay/5 border border-overlay/10 text-xs space-y-2">
             <div className="text-soft-violet">
@@ -289,7 +289,7 @@ export default function OutreachSettings() {
       {canEdit && (
         <div className="flex items-center gap-3">
           <button onClick={save} disabled={saving}
-            className="px-5 py-2 rounded-lg bg-royal-amethyst text-white text-sm font-semibold disabled:opacity-50 flex items-center gap-2">
+            className="px-5 py-2 rounded-lg bg-royal-amethyst text-on-primary text-sm font-semibold disabled:opacity-50 flex items-center gap-2">
             {saving && <Loader2 size={14} className="animate-spin" />} Save outreach settings
           </button>
           {msg && <span className="text-sm text-lilac-mist">{msg}</span>}
@@ -298,7 +298,7 @@ export default function OutreachSettings() {
 
       <div className="pt-4 border-t border-overlay/5">
         <span className={labelCls}>Do not contact ({blocked.length})</span>
-        <p className="text-[11px] text-soft-violet/70 mb-2">Unsubscribes, spam complaints and blocked addresses. Nobody on this list can be emailed again.</p>
+        <p className="text-[11px] text-soft-violet mb-2">Unsubscribes, spam complaints and blocked addresses. Nobody on this list can be emailed again.</p>
         <div className="flex gap-2 mb-3">
           <input className={input} value={blockEmail} onChange={e => setBlockEmail(e.target.value)} placeholder="someone@company.com" aria-label="Address to block" />
           <button onClick={block} disabled={!blockEmail.includes("@")}

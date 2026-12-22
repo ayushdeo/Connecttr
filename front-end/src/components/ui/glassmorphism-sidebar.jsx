@@ -124,7 +124,7 @@ const Sidebar = ({ activePage, setActivePage }) => (
                     key={item.page}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ease-out font-medium
                         ${activePage === item.page
-                            ? 'bg-royal-amethyst text-white shadow-lg shadow-royal-amethyst/20 scale-[1.02]'
+                            ? 'bg-royal-amethyst text-on-primary shadow-lg shadow-royal-amethyst/20 scale-[1.02]'
                             : 'text-soft-violet hover:bg-white/5 hover:text-white'}`}
                     onClick={() => setActivePage(item.page)}
                 >
@@ -170,11 +170,7 @@ export const DashboardLayout = () => {
 
     // Background using brand colors (Ink base + gradients)
     return (
-        <div className="relative min-h-screen w-full flex bg-ink text-mist overflow-hidden font-sans">
-            {/* Background shapes/gradients to mimic "shape-1/2" functionality but with Tailwind */}
-            <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-royal-amethyst rounded-full blur-[120px] opacity-20 pointer-events-none"></div>
-            <div className="absolute bottom-[10%] right-[-5%] w-[30%] h-[40%] bg-midnight-plum rounded-full blur-[100px] opacity-30 pointer-events-none"></div>
-
+        <div className="dark relative min-h-screen w-full flex bg-ink text-mist overflow-hidden font-sans">
             <Sidebar activePage={activePage} setActivePage={setActivePage} />
             <MainContent activePage={activePage} />
         </div>

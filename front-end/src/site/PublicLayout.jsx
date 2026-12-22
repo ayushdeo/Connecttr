@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { Menu, X, Sun, Moon } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import Logo from "../components/Logo";
 import { SITE } from "./siteConfig";
 import "./site.css";
 
@@ -68,12 +69,10 @@ export default function PublicLayout({ children }) {
     <div className="site">
       <a href="#main" className="skip">Skip to content</a>
 
-      <header className="border-b rule" style={{ background: "var(--s-paper)" }}>
+      <header className="navy border-b rule">
         <div className="wrap flex items-center justify-between gap-6" style={{ height: 64 }}>
           <Link to="/" className="flex items-center gap-2 no-underline" style={{ color: "var(--s-ink)" }}>
-            <span aria-hidden="true" className="mono flex items-center justify-center"
-              style={{ width: 28, height: 28, borderRadius: 5, background: "var(--s-ink)", color: "var(--s-paper)", fontSize: 15, fontWeight: 500 }}>c</span>
-            <span className="font-semibold tracking-tight" style={{ fontSize: 17 }}>{SITE.name}</span>
+            <Logo height={24} label={SITE.name} />
           </Link>
 
           <nav aria-label="Main" className="hidden md:block">
@@ -84,11 +83,11 @@ export default function PublicLayout({ children }) {
 
           <div className="hidden md:flex items-center gap-3">
             {user ? (
-              <Link to="/dashboard" className="btn btn-primary">Open app</Link>
+              <Link to="/dashboard" className="btn btn-solid">Open app</Link>
             ) : (
               <>
                 <Link to="/login" className="no-underline" style={{ color: "var(--s-ink)", fontSize: ".95rem" }}>Sign in</Link>
-                <Link to="/contact?topic=access" className="btn btn-primary">Request access</Link>
+                <Link to="/contact?topic=access" className="btn btn-solid">Request access</Link>
               </>
             )}
           </div>
@@ -123,10 +122,10 @@ export default function PublicLayout({ children }) {
 
       <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">{children}</main>
 
-      <footer className="border-t rule mt-16" style={{ background: "var(--s-paper-2)" }}>
+      <footer className="navy border-t rule mt-16">
         <div className="wrap py-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <p className="font-semibold">{SITE.name}</p>
+            <Logo height={22} label={SITE.name} />
             <p className="muted text-[0.92rem] mt-2 max-w-xs">
               Prospecting and outreach for B2B service firms. In {SITE.access}.
             </p>

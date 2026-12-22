@@ -100,12 +100,12 @@ export default function SettingsPanel({ onNavigate }) {
                 </SettingsSection>
 
                 {/* Footer Info */}
-                <div className="pt-8 text-center text-xs text-soft-violet opacity-60">
+                <div className="pt-8 text-center text-xs text-soft-violet">
                     <div className="flex items-center justify-center gap-2 mb-2">
                         <Info size={14} />
                         <span>Connecttr V1.2.0 (Stable)</span>
                     </div>
-                    <p>Made with 💜 by the Connecttr Team in Los Angeles, CA</p>
+                    <p>Made with 🧡 by the Connecttr Team in Los Angeles, CA</p>
                 </div>
 
             </div>

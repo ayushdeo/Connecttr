@@ -236,7 +236,7 @@ const QueryBuilder = ({ queries, onChange }) => {
             <button
               onClick={addBuilt}
               disabled={!draft.keyword.trim()}
-              className="w-full py-2 bg-royal-amethyst hover:bg-royal-amethyst/90 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg transition-colors"
+              className="w-full py-2 bg-royal-amethyst hover:bg-royal-amethyst/90 disabled:opacity-40 disabled:cursor-not-allowed text-on-primary text-xs font-semibold rounded-lg transition-colors"
             >
               Add This Query
             </button>
@@ -441,7 +441,7 @@ const LeadReviewModal = ({ leads, campaign, onConfirm, onCancel, loading }) => {
             <button
               onClick={doConfirm}
               disabled={selected.length === 0 || loading}
-              className="px-6 py-2.5 rounded-xl bg-royal-amethyst hover:bg-royal-amethyst/90 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm transition shadow-lg shadow-royal-amethyst/20 flex items-center gap-2"
+              className="px-6 py-2.5 rounded-xl bg-royal-amethyst hover:bg-royal-amethyst/90 disabled:opacity-40 disabled:cursor-not-allowed text-on-primary font-semibold text-sm transition shadow-lg shadow-royal-amethyst/20 flex items-center gap-2"
             >
               {loading ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               Import {selected.length} leads
@@ -500,7 +500,7 @@ const CampaignCard = ({ campaign, favicon, domain, onView, onGenerate, generatin
           className={`flex-1 py-2 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
             generating
               ? "bg-overlay/10 text-soft-violet cursor-not-allowed"
-              : "bg-royal-amethyst text-white hover:bg-royal-amethyst/90 shadow-lg shadow-royal-amethyst/20"
+              : "bg-royal-amethyst text-on-primary hover:bg-royal-amethyst/90 shadow-lg shadow-royal-amethyst/20"
           }`}
         >
           {generating ? "Finding..." : "Find Leads"}
@@ -822,14 +822,14 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
           </div>
           <div className="w-full md:w-auto bg-slate p-1 rounded-xl border border-overlay/10 flex items-center gap-2 theme-surface">
             <input
-              className="bg-transparent border-none text-mist px-4 py-2 w-full md:w-64 focus:ring-0 placeholder:text-soft-violet/50"
+              className="bg-transparent border-none text-mist px-4 py-2 w-full md:w-64 focus:ring-0 placeholder:text-soft-violet"
               value={campaignNameInput}
               onChange={(e) => setCampaignNameInput(e.target.value)}
               placeholder="Name your campaign..."
               onKeyDown={(e) => e.key === "Enter" && handleSave()}
             />
             <button
-              className="bg-royal-amethyst text-white px-6 py-2 rounded-lg font-semibold hover:bg-royal-amethyst/90 whitespace-nowrap transition-colors"
+              className="bg-royal-amethyst text-on-primary px-6 py-2 rounded-lg font-semibold hover:bg-royal-amethyst/90 whitespace-nowrap transition-colors"
               onClick={handleSave}
             >
               Save & Create
@@ -934,7 +934,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
             <button
               onClick={() => { setBusy(true); runDiscovery(current); }}
               disabled={busy || busyId === current.id}
-              className={`px-6 py-3 rounded-xl transition font-bold shadow-lg shadow-royal-amethyst/20 flex items-center gap-2 ${busy || busyId === current.id ? "bg-overlay/10 text-soft-violet" : "bg-royal-amethyst text-white hover:bg-royal-amethyst/90"}`}
+              className={`px-6 py-3 rounded-xl transition font-bold shadow-lg shadow-royal-amethyst/20 flex items-center gap-2 ${busy || busyId === current.id ? "bg-overlay/10 text-soft-violet" : "bg-royal-amethyst text-on-primary hover:bg-royal-amethyst/90"}`}
             >
               {busy || busyId === current.id ? "Finding leads…" : "Find More Leads"}
               {!(busy || busyId === current.id) && <ArrowRight size={18} />}
@@ -1019,7 +1019,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
                       <td className="py-5 pr-6 text-right align-middle">
                         <button
                           onClick={() => { localStorage.setItem("active_lead_draft_id", lead.id); onNavigate("emailhub"); }}
-                          className="px-4 py-2 bg-overlay/5 hover:bg-royal-amethyst hover:text-white border border-overlay/10 hover:border-royal-amethyst rounded-xl transition-all text-xs font-bold text-mist inline-flex items-center gap-2 shadow-lg shadow-transparent hover:shadow-royal-amethyst/20"
+                          className="px-4 py-2 bg-overlay/5 hover:bg-royal-amethyst hover:text-on-primary border border-overlay/10 hover:border-royal-amethyst rounded-xl transition-all text-xs font-bold text-mist inline-flex items-center gap-2 shadow-lg shadow-transparent hover:shadow-royal-amethyst/20"
                         >
                           Draft Email <ArrowUpRight size={14} />
                         </button>
@@ -1056,7 +1056,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
             </button>
             <button
               onClick={() => onNavigate && onNavigate("emailhub")}
-              className="px-8 py-3 rounded-xl text-white font-bold bg-royal-amethyst hover:bg-royal-amethyst/90 transition shadow-lg shadow-royal-amethyst/20 flex items-center justify-center gap-2"
+              className="px-8 py-3 rounded-xl text-on-primary font-bold bg-royal-amethyst hover:bg-royal-amethyst/90 transition shadow-lg shadow-royal-amethyst/20 flex items-center justify-center gap-2"
             >
               Go to Email Hub <ArrowRight size={18} />
             </button>
@@ -1096,7 +1096,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
           <div className="relative group">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-soft-violet group-focus-within:text-royal-amethyst transition-colors" size={16} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..."
-              className="bg-transparent text-mist pl-10 pr-4 py-2 w-full md:w-64 placeholder:text-soft-violet/50 focus:outline-none" />
+              className="bg-transparent text-mist pl-10 pr-4 py-2 w-full md:w-64 placeholder:text-soft-violet focus:outline-none" />
           </div>
           <div className="h-6 w-px bg-overlay/10 mx-1 hidden md:block" />
           <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}
@@ -1105,7 +1105,7 @@ const CampaignManager = ({ onNavigate = () => {} }) => {
             <option value="name" className="bg-slate text-mist">Name</option>
           </select>
           <button onClick={startFlow}
-            className="bg-royal-amethyst text-white font-semibold px-5 py-2 rounded-xl hover:bg-royal-amethyst/90 transition shadow-lg shadow-royal-amethyst/20 flex items-center gap-2">
+            className="bg-royal-amethyst text-on-primary font-semibold px-5 py-2 rounded-xl hover:bg-royal-amethyst/90 transition shadow-lg shadow-royal-amethyst/20 flex items-center gap-2">
             <Plus size={18} /><span>New Campaign</span>
           </button>
         </div>
