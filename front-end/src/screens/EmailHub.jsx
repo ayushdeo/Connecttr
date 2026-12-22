@@ -557,7 +557,7 @@ const EmailHub = ({ onNavigate }) => {
                 </div>
               )}
               <div className="text-right">
-                <div className="text-xl font-bold text-royal-amethyst">
+                <div className="text-xl font-bold text-mist">
                   {Math.round(selectedLead.score || 0)}
                 </div>
                 <span className="text-[9px] text-soft-violet uppercase tracking-widest font-semibold">Intent Score</span>

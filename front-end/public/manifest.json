@@ -22,6 +22,6 @@
   ],
   "start_url": "/dashboard",
   "display": "standalone",
-  "theme_color": "#14213D",
-  "background_color": "#14213D"
+  "theme_color": "#0b1426",
+  "background_color": "#0b1426"
 }

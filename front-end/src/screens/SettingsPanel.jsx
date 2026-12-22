@@ -143,7 +143,7 @@ const SettingsRow = ({ icon, label, subLabel, badge, danger, onClick }) => (
 
         <div className="flex items-center gap-3">
             {badge && (
-                <span className="text-[10px] uppercase font-bold text-royal-amethyst bg-royal-amethyst/10 px-2 py-1 rounded-full">{badge}</span>
+                <span className="text-[10px] uppercase font-bold text-mist bg-overlay/10 px-2 py-1 rounded-full">{badge}</span>
             )}
             <ChevronRight size={16} className="text-overlay/20 group-hover:text-overlay/50 transition-colors" />
         </div>

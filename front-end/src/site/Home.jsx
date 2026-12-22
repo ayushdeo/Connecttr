@@ -3,37 +3,10 @@ import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import PublicLayout, { usePageMeta } from "./PublicLayout";
 import ApprovalDemo from "./ApprovalDemo";
+import HowItWorks from "./HowItWorks";
 
 // Every claim on this page describes something the product does today
 // (see docs/14-launch-readiness.md, "Claims on the public site").
-
-const STEPS = [
-  {
-    label: "Brief",
-    title: "Describe what you sell",
-    body: "Paste your website or a few lines about your services. Connecttr turns it into a brief: what you offer, who buys it, and the searches it will run. You can edit all of it.",
-  },
-  {
-    label: "Discovery",
-    title: "Review companies that fit",
-    body: "It searches the public web and scores each company against your brief, with the reason it gave. You keep or drop each one. Contact addresses are found or guessed from the company's domain, and guessed ones are marked.",
-  },
-  {
-    label: "Sequences",
-    title: "Approve every email",
-    body: "For each lead it drafts up to three short emails. They wait in an approval queue until you approve, edit or cancel them. Nothing is sent on its own.",
-  },
-  {
-    label: "Sending",
-    title: "Send from your own mailbox",
-    body: "Approved emails go out from the Gmail or Google Workspace mailbox you connect, up to a daily limit per mailbox. Follow-ups stay in the same thread. A reply, bounce or unsubscribe stops the sequence.",
-  },
-  {
-    label: "Replies",
-    title: "Answer replies and book meetings",
-    body: "Replies are sorted (interested, question, not now, referral, unsubscribe) and come with a drafted answer that includes your booking link. Meetings booked through Cal.com appear on the pipeline board.",
-  },
-];
 
 const SAFEGUARDS = [
   ["Nothing sends without approval", "Every generated email starts as a draft in your queue."],
@@ -73,26 +46,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* How it works */}
-      <section id="how-it-works" aria-labelledby="how-title" className="border-t rule" style={{ background: "var(--s-paper-2)", scrollMarginTop: 16 }}>
-        <div className="wrap py-16 md:py-20">
-          <h2 id="how-title" className="serif" style={{ fontSize: "clamp(1.7rem, 3vw, 2.3rem)" }}>How it works</h2>
-          <p className="muted mt-3 max-w-[40rem]">From a description of your services to a booked meeting, with you deciding at each step.</p>
-          <ol className="mt-10 grid gap-x-10 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
-            {STEPS.map((s, i) => (
-              <li key={s.label} className="border-t pt-4" style={{ borderColor: "var(--s-ink)" }}>
-                <p className="mono text-[0.8rem]" style={{ color: "var(--s-accent)" }}>{String(i + 1).padStart(2, "0")} · {s.label}</p>
-                <h3 className="font-semibold mt-1.5 text-[1.1rem]">{s.title}</h3>
-                <p className="muted mt-2 text-[0.98rem]">{s.body}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
+      <HowItWorks />
 
       {/* Safeguards */}
-      <section id="safeguards" aria-labelledby="safe-title" className="wrap py-16 md:py-20" style={{ scrollMarginTop: 16 }}>
-        <div className="grid gap-10 lg:grid-cols-[1fr_2fr]">
+      <section id="safeguards" aria-labelledby="safe-title" className="border-t rule" style={{ background: "var(--s-paper-2)", scrollMarginTop: 16 }}>
+        <div className="wrap py-16 md:py-20 grid gap-10 lg:grid-cols-[1fr_2fr]">
           <div>
             <h2 id="safe-title" className="serif" style={{ fontSize: "clamp(1.7rem, 3vw, 2.3rem)" }}>Outreach you can stand behind</h2>
             <p className="muted mt-3">

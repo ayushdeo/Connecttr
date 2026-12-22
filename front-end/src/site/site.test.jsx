@@ -74,3 +74,27 @@ test("the sample approval queue can be worked through and restarted", () => {
   fireEvent.click(again);
   expect(screen.getByText("Photos for the Acme launch in March")).toBeInTheDocument();
 });
+
+describe("hero entrance", () => {
+  const motion = (reduced) => { window.matchMedia = () => ({ matches: reduced }); };
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => { delete window.matchMedia; sessionStorage.clear(); });
+  const intro = () => screen.queryByText("Photos for your April showroom opening");
+
+  test("plays once per visit and gives way to the visitor", () => {
+    motion(false);
+    const first = render(<ApprovalDemo />);
+    expect(intro()).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Approve" }));
+    expect(intro()).not.toBeInTheDocument();
+    first.unmount();
+    render(<ApprovalDemo />);
+    expect(intro()).not.toBeInTheDocument();
+  });
+
+  test("is skipped for people who prefer reduced motion", () => {
+    motion(true);
+    render(<ApprovalDemo />);
+    expect(intro()).not.toBeInTheDocument();
+  });
+});

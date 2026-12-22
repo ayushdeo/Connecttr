@@ -22,12 +22,26 @@ const EMAILS = [
   },
 ];
 
+// Plays once per visit: an email lands on the pile, is approved and leaves, so the
+// product explains itself before anyone clicks. Decorative; any interaction ends it.
+const INTRO_KEY = "connecttr.heroIntro";
+const INTRO_EMAIL = {
+  to: "Ana Lopez, Marketing Lead at Northbeam", site: "northbeam.example",
+  subject: "Photos for your April showroom opening",
+  body: "Hi Ana,\n\nSaw that Northbeam is opening its first showroom in April. We photograph new spaces around LA, usually in a single morning before the doors open.\n\nWould it help to see a few recent openings?\n\nMaya",
+};
+const shouldPlayIntro = () => {
+  try {
+    return !sessionStorage.getItem(INTRO_KEY) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch { return false; }
+};
+
 function Sheet({ email, index, body, children }) {
   return (
     <>
       <div className="flex items-center justify-between border-b rule px-5 py-3 text-[0.9rem]">
         <span className="font-semibold">Approval queue</span>
-        <span className="muted">{index + 1} of {EMAILS.length}</span>
+        {index >= 0 && <span className="muted">{index + 1} of {EMAILS.length}</span>}
       </div>
       <dl className="px-5 py-3 text-[0.92rem] border-b rule grid grid-cols-[4.25rem_1fr] gap-y-1 leading-snug">
         <dt className="muted">From</dt><dd className="break-words min-w-0">{FROM}</dd>
@@ -53,10 +67,18 @@ export default function ApprovalDemo() {
   const [gone, setGone] = useState(null); // the sheet on its way off the pile
   const [approved, setApproved] = useState(0);
   const [status, setStatus] = useState("");
+  const [intro, setIntro] = useState(shouldPlayIntro);
   const again = useRef(null);
   const approve = useRef(null);
   const touched = useRef(false);
   const left = EMAILS.length - index;
+
+  useEffect(() => {
+    if (!intro) return undefined;
+    try { sessionStorage.setItem(INTRO_KEY, "1"); } catch { /* private mode: it just plays again */ }
+    const t = setTimeout(() => setIntro(false), 4000);
+    return () => clearTimeout(t);
+  }, [intro]);
 
   // keyboard users keep their place when the pile runs out or starts over
   useEffect(() => {
@@ -84,7 +106,8 @@ export default function ApprovalDemo() {
   };
 
   return (
-    <section aria-label="Try the approval queue with sample emails" className="pile">
+    <section aria-label="Try the approval queue with sample emails" className={intro ? "pile dealing" : "pile"}
+      onPointerDown={() => setIntro(false)} onFocus={() => setIntro(false)}>
       {left > 2 && <div className="sheet sheet-back sheet-3" aria-hidden="true" />}
       {left > 1 && <div className="sheet sheet-back sheet-2" aria-hidden="true" />}
 
@@ -112,6 +135,12 @@ export default function ApprovalDemo() {
         </div>
       )}
 
+      {intro && (
+        <div className="sheet sheet-gone visiting" aria-hidden="true">
+          <Sheet email={INTRO_EMAIL} index={-1} body={INTRO_EMAIL.body} />
+          <span className="stamp">Approved</span>
+        </div>
+      )}
       {gone && (
         <div key={gone.index} className={`sheet sheet-gone ${gone.kind}`} aria-hidden="true">
           <Sheet email={EMAILS[gone.index]} index={gone.index} body={bodies[gone.index]} />

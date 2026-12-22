@@ -32,7 +32,7 @@ const pageContent = {
         description: "Welcome back, Team. Here's what's happening today.",
         content: (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <ContentCard title="Active Campaigns" value="12" valueColor="text-royal-amethyst" />
+                <ContentCard title="Active Campaigns" value="12" valueColor="text-mist" />
                 <ContentCard title="Emails Sent" value="1,240" valueColor="text-soft-violet" />
                 <ContentCard title="Leads Found" value="843" valueColor="text-lilac-mist" />
             </div>
@@ -46,7 +46,7 @@ const pageContent = {
                 <div className="bg-slate/50 rounded-2xl p-6 border border-white/5 lg:col-span-2 h-64 flex items-center justify-center">
                     <p className="text-soft-violet">Chart placeholder for Lead Growth</p>
                 </div>
-                <ContentCard title="Bounce Rate" value="2.5%" valueColor="text-royal-amethyst" />
+                <ContentCard title="Bounce Rate" value="2.5%" valueColor="text-mist" />
                 <ContentCard title="Response Rate" value="8.1%" valueColor="text-lilac-mist" />
             </div>
         )
@@ -91,7 +91,7 @@ const pageContent = {
         content: (
             <div className="bg-slate/50 rounded-2xl p-6 border border-white/5">
                 <ul className="space-y-4">
-                    <TaskItem text="Finalize target list" status="Due Tomorrow" statusColor="text-royal-amethyst" />
+                    <TaskItem text="Finalize target list" status="Due Tomorrow" statusColor="text-mist" />
                     <TaskItem text="Draft follow-up templates" status="In Progress" statusColor="text-soft-violet" />
                     <TaskItem text="Update CRM" status="Completed" statusColor="text-lilac-mist" />
                 </ul>

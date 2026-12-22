@@ -3,36 +3,36 @@
 @tailwind utilities;
 
 /* ── Palette ──────────────────────────────────────────────────────────
-   Navy #14213D is the ground, cream #F4EDE0 sits on it, coral #FF6B5B is the
+   Navy #0B1426 is the ground, cream #F4EDE0 sits on it, coral #FF6B5B is the
    accent. Dark theme: cream on navy. Light theme: navy on cream, with navy
    kept for the sidebar, header, hero and footer.
-   Coral fills always carry navy text (5.7:1; white would be 2.8:1). Coral
+   Coral fills always carry navy text (6.6:1; white would be 2.8:1). Coral
    text is fine on navy but only 2.4:1 on cream, so --primary-text deepens it. */
 :root {
   --bg:           244 237 224;   /* cream                              */
   --surface:      255 251 244;   /* cards                              */
   --surface-2:    234 225 208;   /* nested tint                        */
-  --fg:           20 33 61;      /* navy                               */
+  --fg:           11 20 38;      /* navy                               */
   --muted:        74 84 112;     /* secondary text, 5.8:1 or better    */
   --primary:      255 107 91;    /* coral fills                        */
   --primary-text: 168 52 38;     /* coral as text, rings and borders   */
-  --on-primary:   20 33 61;
+  --on-primary:   11 20 38;
   --lilac:        58 70 104;     /* emphasised secondary text          */
-  --overlay:      20 33 61;
-  --shadow:       20 33 61;
+  --overlay:      11 20 38;
+  --shadow:       11 20 38;
 }
 
 .dark {
-  --bg:           20 33 61;      /* navy                               */
-  --surface:      28 44 79;
-  --surface-2:    33 50 88;
+  --bg:           11 20 38;      /* navy                               */
+  --surface:      17 29 54;
+  --surface-2:    24 38 68;
   --fg:           244 237 224;   /* cream                              */
   --muted:        185 189 201;
   --primary:      255 107 91;
   --primary-text: 255 125 110;
   --lilac:        230 217 194;
   --overlay:      244 237 224;
-  --shadow:       8 14 28;
+  --shadow:       3 6 14;
 }
 
 /* ── Base ─────────────────────────────────────────────────────────── */

@@ -362,7 +362,7 @@ const InviteRow = ({ invite, onResend, onRevoke }) => {
                 <div>
                     <div className="flex items-center gap-2">
                         <p className="font-medium text-mist">{invite.email}</p>
-                        <span className="text-[10px] bg-royal-amethyst/10 text-royal-amethyst px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
+                        <span className="text-[10px] bg-overlay/10 text-mist px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
                             {invite.role}
                         </span>
                         {isExpired && (
