@@ -32,6 +32,7 @@ test("contact form sends and confirms", async () => {
   fireEvent.change(screen.getByLabelText(/message/i), { target: { value: "We'd like to try it out." } });
   fireEvent.click(screen.getByRole("button", { name: /send message/i }));
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/thanks, maya/i));
+  expect(screen.getByRole("status")).toHaveTextContent("within 2 business days");
   const [url, opts] = global.fetch.mock.calls[0];
   expect(url).toMatch(/\/public\/contact$/);
   expect(JSON.parse(opts.body)).toMatchObject({ topic: "access", email: "maya@studio.example.com", website: "" });

@@ -15,6 +15,9 @@ const TOPICS = {
   other: "Something else",
 };
 
+// A promise to visitors: change it only if the team can keep it
+const REPLY_TIME = "2 business days";
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validate(v) {
@@ -92,7 +95,7 @@ export default function Contact() {
             <p className="flex items-center gap-2 font-semibold" style={{ color: "var(--s-ok)" }}>
               <CheckCircle2 size={20} aria-hidden="true" /> Message received
             </p>
-            <p className="mt-2">Thanks, {v.name.split(" ")[0]}. We'll reply to {v.email}. Nothing else is done with these details.</p>
+            <p className="mt-2">Thanks, {v.name.split(" ")[0]}. We'll reply to {v.email} within {REPLY_TIME}. Nothing else is done with these details.</p>
             <p className="mt-4"><Link to="/">Back to the home page</Link></p>
           </div>
         ) : (
@@ -141,7 +144,7 @@ export default function Contact() {
               <input id="c-website" type="text" tabIndex={-1} autoComplete="off" value={v.website} onChange={set("website")} />
             </div>
             <p id="c-note" className="muted text-[0.92rem]">
-              We use these details only to reply, and delete them after 12 months. See the <Link to="/privacy">privacy policy</Link>.
+              We reply within {REPLY_TIME}. We use these details only to reply, and delete them after 12 months. See the <Link to="/privacy">privacy policy</Link>.
             </p>
             <div>
               <button type="submit" className="btn btn-primary" disabled={state === "sending"}>
