@@ -1,14 +1,15 @@
 # app/api/campaigns.py
+import logging
 from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, Request
 from app.core.limiter import limiter
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 from app.services.web_extractor import extract_main_text
 from app.services.company_analyzer import analyze_company_brief
-from app.services.llm_client import LLMConfigError, LLMHTTPError
+from app.services.llm_client import LLMConfigError
 from app.services.llm import LLMOutputError
 from app.services import discovery_jobs, org_limits
 from app.services.email_service import upsert_leads_to_hub
@@ -17,6 +18,7 @@ from app.core.deps import get_current_user_with_org
 from app.models.user_model import UserInDB
 from app.db import get_audit_collection
 
+log = logging.getLogger("nexus")
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
 
@@ -135,7 +137,7 @@ def campaign_confirm(
 
 class AnalyzeIn(BaseModel):
     website: Optional[HttpUrl] = None
-    prompt: Optional[str] = None
+    prompt: Optional[str] = Field(default=None, max_length=10_000)
 
 
 class AnalyzeOut(BaseModel):
@@ -158,15 +160,16 @@ def analyze(
 
     if input.website:
         try:
-            text_source, meta = extract_main_text(str(input.website))
+            text_source, _ = extract_main_text(str(input.website))
             mode = "website"
             if not text_source.strip() and not input.prompt:
-                raise HTTPException(status_code=400, detail=f"Couldn't read that website ({(meta or {}).get('error', 'no text found')}). Add a short description instead.")
+                raise HTTPException(status_code=400, detail="Couldn't read that website. Add a short description instead.")
         except HTTPException:
             raise
         except Exception as e:
+            log.warning("[analyze] website fetch failed: %s", type(e).__name__)
             if not input.prompt:
-                raise HTTPException(status_code=400, detail=f"Website fetch failed: {e}")
+                raise HTTPException(status_code=400, detail="Couldn't read that website. Add a short description instead.")
 
     if not text_source and not input.prompt:
         raise HTTPException(status_code=400, detail="Provide a website URL or a text description")
@@ -175,13 +178,14 @@ def analyze(
     try:
         brief = analyze_company_brief(basis, website=str(input.website) if input.website else None)
     except LLMConfigError as e:
-        raise HTTPException(status_code=502, detail=f"LLM config error: {e}")
+        log.error("[analyze] AI provider configuration: %s", e)
+        raise HTTPException(status_code=502, detail="The AI service isn't set up correctly. Please tell your administrator.")
     except LLMOutputError as e:
-        raise HTTPException(status_code=502, detail=f"The AI model's answer couldn't be used: {e}")
-    except LLMHTTPError as e:
-        raise HTTPException(status_code=502, detail=f"LLM service error: {e}")
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Brief analysis failed: {e}")
+        log.warning("[analyze] unusable AI answer: %s", e)
+        raise HTTPException(status_code=502, detail="The AI model's answer couldn't be used. Please try again.")
+    except Exception as e:  # LLMHTTPError included
+        log.error("[analyze] failed: %s", e)
+        raise HTTPException(status_code=502, detail="The AI service didn't answer. Please try again in a minute.")
 
     validation_passed = brief.pop("_validation_passed", True)
     validation_reason = brief.pop("_validation_reason", "")

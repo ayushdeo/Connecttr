@@ -273,9 +273,10 @@ export function Cookies() {
       <table>
         <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Purpose</th><th scope="col">Lasts</th></tr></thead>
         <tbody>
-          <tr><td className="mono">access_token</td><td>Cookie (HTTP-only)</td><td>Keeps you signed in</td><td>30 minutes</td></tr>
-          <tr><td className="mono">refresh_token</td><td>Cookie (HTTP-only)</td><td>Renews your sign-in without asking again</td><td>30 days, or until you sign out</td></tr>
-          <tr><td className="mono">session</td><td>Cookie (HTTP-only)</td><td>Protects the Google sign-in step against forgery</td><td>During sign-in</td></tr>
+          <tr><td className="mono">__Host-access_token</td><td>Cookie (HTTP-only)</td><td>Keeps you signed in</td><td>30 minutes</td></tr>
+          <tr><td className="mono">__Host-refresh_token</td><td>Cookie (HTTP-only)</td><td>Renews your sign-in without asking again</td><td>30 days after your last visit, 90 days at most, or until you sign out</td></tr>
+          <tr><td className="mono">__Host-session</td><td>Cookie (HTTP-only)</td><td>Protects the Google sign-in step against forgery</td><td>During sign-in</td></tr>
+          <tr><td className="mono">__Host-mailbox_connect</td><td>Cookie (HTTP-only)</td><td>Makes sure only you can finish connecting a Gmail mailbox</td><td>10 minutes</td></tr>
           <tr><td className="mono">connecttr-theme</td><td>Local storage</td><td>Remembers light or dark theme</td><td>Until you clear it</td></tr>
         </tbody>
       </table>
@@ -307,7 +308,9 @@ export function Security() {
       <h2>Accounts and access</h2>
       <ul>
         <li>Sign-in is through Google only; Connecttr stores no passwords.</li>
-        <li>Sessions use HTTP-only, Secure cookies. Access lasts 30 minutes and is renewed with a 30-day refresh token that is revoked when you sign out.</li>
+        <li>Sessions use HTTP-only, Secure cookies. Access is renewed every 30 minutes with a token that works once; if an old one is used again later, the session ends.</li>
+        <li>Signing out ends the session at once. You can see where you're signed in and sign out other browsers in Settings. Sessions end after 30 days without use, and after 90 days in any case.</li>
+        <li>People removed from an organization lose access immediately.</li>
         <li>Every organization's data is separated on the server, and automated tests check that one organization can't read or change another's.</li>
         <li>Roles (owner, admin, member) limit who can change settings, invite people and connect mailboxes.</li>
       </ul>
@@ -324,7 +327,9 @@ export function Security() {
 
       <h2>Application safeguards</h2>
       <ul>
-        <li>Rate limits on sign-in, AI and public endpoints, and daily limits for each organization.</li>
+        <li>A Content Security Policy lets the site run only its own scripts and stops other sites from framing it.</li>
+        <li>Website addresses given to Connecttr are checked, so it can't be made to open addresses inside our own network.</li>
+        <li>Rate limits across the API, stricter on sign-in, AI and public endpoints, and daily limits for each organization.</li>
         <li>Cold email pauses automatically for an organization whose bounce or spam-complaint rate gets too high.</li>
         <li>Unexpected errors alert us; alerts leave out the data that was being processed.</li>
         <li>Incoming webhooks are authenticated (shared secret, HTTP Basic or HMAC signature, depending on the sender).</li>

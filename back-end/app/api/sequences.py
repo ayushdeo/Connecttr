@@ -200,7 +200,7 @@ def generate(request: Request, body: GenerateIn, current_user: UserInDB = Depend
             steps = write_sequence(brief, lead, steps=body.steps, signature=settings.get("signature", ""),
                                    first_email=body.first_email.model_dump() if body.first_email else None)
         except Exception as e:  # LLM down or bad output: report per lead, keep going
-            skipped.append({"lead_id": lid, "reason": f"AI drafting failed: {str(e)[:150]}"})
+            skipped.append({"lead_id": lid, "reason": "AI drafting failed. Try again in a minute."})
             continue
         if steps:
             steps[0]["subject"] = ost.strip_fake_thread(steps[0]["subject"]) or "Quick question"

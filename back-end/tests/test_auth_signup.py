@@ -8,7 +8,8 @@ from app.api import auth
 def google_user(monkeypatch):
     def set_user(email):
         async def fake_token(request):
-            return {"userinfo": {"email": email, "sub": "g-" + email, "name": "Test User"}}
+            return {"userinfo": {"email": email, "sub": "g-" + email, "name": "Test User",
+                                 "email_verified": True}}
         monkeypatch.setattr(auth.oauth.google, "authorize_access_token", fake_token)
     return set_user
 
@@ -49,7 +50,9 @@ def test_refresh_rotates_session_and_issues_new_access_cookie(client, db, two_or
     cookies = r.headers.get_list("set-cookie")
     assert sum(c.startswith("refresh_token=") for c in cookies) == 1
     assert any(c.startswith("access_token=") for c in cookies)
-    # the old refresh token no longer works
+    # the old refresh token no longer works once the grace period for parallel tabs is over
+    db.sessions.update_one({"user_id": str(user["_id"]), "used_hashes": {"$exists": True, "$ne": []}},
+                           {"$set": {"last_refresh": datetime.utcnow() - timedelta(minutes=5)}})
     client.cookies.clear()
     client.cookies.set("refresh_token", "old-refresh")
     assert client.post("/auth/refresh").status_code == 401

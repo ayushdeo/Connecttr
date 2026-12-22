@@ -5,7 +5,6 @@ import {
     Users,
     Bell,
     Moon,
-    ShieldCheck,
     HelpCircle,
     Info,
     ChevronRight,
@@ -14,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import OutreachSettings from './OutreachSettings';
+import SignedInDevices from './SignedInDevices';
 
 export default function SettingsPanel({ onNavigate }) {
     const { user, logout } = useAuth();
@@ -64,6 +64,10 @@ export default function SettingsPanel({ onNavigate }) {
                     />
                 </SettingsSection>
 
+                <SettingsSection title="Security">
+                    <SignedInDevices />
+                </SettingsSection>
+
                 {/* Outreach: senders, postal address, booking link, do-not-contact */}
                 <SettingsSection title="Outreach">
                     <OutreachSettings />
@@ -85,13 +89,8 @@ export default function SettingsPanel({ onNavigate }) {
                     />
                 </SettingsSection>
 
-                {/* Privacy & Support */}
-                <SettingsSection title="Privacy & Support">
-                    <SettingsRow
-                        icon={<ShieldCheck size={20} />}
-                        label="Privacy & Security"
-                        subLabel="Password, 2FA, and API Keys"
-                    />
+                {/* Support */}
+                <SettingsSection title="Support">
                     <SettingsRow
                         icon={<HelpCircle size={20} />}
                         label="Help & Support"

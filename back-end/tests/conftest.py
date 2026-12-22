@@ -52,6 +52,7 @@ def client(db):
 def two_orgs(db):
     """Org A and org B, each with an owner; org B holds one lead and one campaign."""
     from app.core.security import create_access_token
+    from app.services import sessions
 
     org_a, org_b = str(ObjectId()), str(ObjectId())
     ua = db.users.insert_one({"email": "a@example.com", "provider_user_id": "g-a", "role": "owner", "org_id": org_a, "is_active": True}).inserted_id
@@ -60,6 +61,9 @@ def two_orgs(db):
         {"_id": ObjectId(org_a), "name": "A", "owner_id": str(ua)},
         {"_id": ObjectId(org_b), "name": "B", "owner_id": str(ub)},
     ])
+    def token(uid):
+        return create_access_token(str(uid), sessions.start(str(uid), "pytest", "127.0.0.1")[0])
+
     lead_id = "deadbeef" * 4
     db.leads.insert_one({"id": lead_id, "org_id": org_b, "campaign_id": "cB", "name": "Org B lead", "email": "x@corp.test", "status": "New"})
     db.campaigns.insert_one({"id": "cB", "org_id": org_b, "name": "B campaign"})
@@ -67,6 +71,7 @@ def two_orgs(db):
         "org_a": org_a,
         "org_b": org_b,
         "lead_b": lead_id,
-        "auth_a": {"Authorization": f"Bearer {create_access_token(str(ua))}"},
-        "auth_b": {"Authorization": f"Bearer {create_access_token(str(ub))}"},
+        "auth_a": {"Authorization": f"Bearer {token(ua)}"},
+        "token": token,
+        "auth_b": {"Authorization": f"Bearer {token(ub)}"},
     }

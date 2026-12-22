@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 from bson import ObjectId
 from fastapi import HTTPException
-from jose import jwt
+from joserfc import jwt
+from joserfc.jwk import OctKey
 
 from app.core import config, security
 from app.core.limiter import limiter
@@ -60,9 +61,10 @@ def test_every_purpose_has_its_own_key():
 def test_token_signed_with_another_key_is_refused(client, db, org):
     user_id = str(db.users.find_one({"email": "a@example.com"})["_id"])
     for key in (config.SECRET_KEY, config.UNSUBSCRIBE_KEY):
-        forged = jwt.encode({"sub": user_id, "exp": NOW + timedelta(hours=1)}, key, algorithm="HS256")
+        forged = jwt.encode({"alg": "HS256"}, {"sub": user_id, "sid": str(ObjectId()), "exp": int(time.time()) + 3600},
+                            OctKey.import_key(key))
         assert client.get("/orgs/status", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
-    good = jwt.get_unverified_claims(security.create_access_token(user_id))
+    good = security.read_access_token(security.create_access_token(user_id, str(ObjectId())))
     assert good["exp"] - time.time() <= config.ACCESS_COOKIE_MAX_AGE + 5
 
 
@@ -77,11 +79,13 @@ def test_unsubscribe_links_survive_a_key_change(monkeypatch):
 
 def test_expired_refresh_session_is_refused(client, db, org):
     import hashlib
-    db.sessions.insert_one({"user_id": "u", "refresh_token_hash": hashlib.sha256(b"tok").hexdigest(),
+    user_id = str(db.users.find_one({"email": "a@example.com"})["_id"])
+    db.sessions.insert_one({"user_id": user_id, "refresh_token_hash": hashlib.sha256(b"tok").hexdigest(),
                             "expires_at": NOW - timedelta(days=1)})
     client.cookies.set("refresh_token", "tok")
     assert client.post("/auth/refresh").status_code == 401
-    db.sessions.update_one({}, {"$set": {"expires_at": NOW + timedelta(days=1)}})
+    db.sessions.insert_one({"user_id": user_id, "refresh_token_hash": hashlib.sha256(b"tok").hexdigest(),
+                            "expires_at": NOW + timedelta(days=1)})
     client.cookies.set("refresh_token", "tok")
     assert client.post("/auth/refresh").status_code == 200
 
@@ -217,6 +221,7 @@ def test_owner_deletes_org_after_grace_period(client, db, org, monkeypatch):
     db.mailboxes.insert_one({"id": "m", "org_id": org["a"], "email": "me@x.example", "refresh_token_enc": "enc"})
     uid = str(db.users.find_one({"email": "a@example.com"})["_id"])
     db.sessions.insert_many([{"user_id": uid}, {"user_id": "someone-else"}])
+    db.sessions.delete_many({"user_id": str(db.users.find_one({"email": "b@example.com"})["_id"])})
 
     assert client.post("/orgs/deletion", headers=org["auth_a"], json={"confirm_name": "wrong"}).status_code == 400
     r = client.post("/orgs/deletion", headers=org["auth_a"], json={"confirm_name": "A"})

@@ -75,15 +75,18 @@ def _google_results(query: str, max_results: int = 15):
         + "&num=20&hl=en"
     )
     encoded = urllib.parse.quote(google_url, safe="")
-    url = f"http://api.scrape.do/?token={token}&url={encoded}&render=true"
+    url = f"https://api.scrape.do/?token={token}&url={encoded}&render=true"
     log.debug("[google] query=%r", query[:100])
-    log.debug("[google] request url=%s", url[:120])
 
-    r = requests.get(url, timeout=40)
+    try:
+        r = requests.get(url, timeout=40)
+    except requests.RequestException as e:
+        # the exception's text holds the address, token included: don't pass it on
+        raise RuntimeError(f"Scrape.do request failed ({type(e).__name__})") from None
     log.debug("[google] scrape.do status=%d html_len=%d", r.status_code, len(r.text))
     if not r.ok:
         log.error("[google] scrape.do non-OK response: %s", r.text[:300])
-    r.raise_for_status()
+        raise RuntimeError(f"Scrape.do answered HTTP {r.status_code}")
 
     soup = BeautifulSoup(r.text, "html.parser")
 

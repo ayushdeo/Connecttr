@@ -1,7 +1,7 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Body
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 import time, uuid
-from typing import List, Optional, Dict, Any
+from typing import Annotated, List, Optional, Dict, Any
 
 from app.services.email_writer import generate_email_templates
 from app.services.postmark_client import send_postmark_email
@@ -28,20 +28,20 @@ from app.services.suppression import is_suppressed, stop_sequence, suppress
 
 # ---- models
 class Lead(BaseModel):
-    id: str
-    campaign_id: str
-    name: str
-    company: str | None = None
-    role: str | None = None
-    email: str | None = None
+    id: str = Field(max_length=64)
+    campaign_id: str = Field(max_length=64)
+    name: str = Field(max_length=200)
+    company: str | None = Field(default=None, max_length=200)
+    role: str | None = Field(default=None, max_length=200)
+    email: str | None = Field(default=None, max_length=254)
     score: int = 0
-    status: str = "New"
+    status: str = Field(default="New", max_length=40)
 
 class TemplateReq(BaseModel):
     lead_id: str
     campaign_id: str
-    company_brief: str = ""
-    signal: str = ""
+    company_brief: str = Field(default="", max_length=10_000)
+    signal: str = Field(default="", max_length=2_000)
 
 class SendReq(BaseModel):
     lead_id: str
@@ -66,7 +66,7 @@ def list_leads(current_user: UserInDB = Depends(get_current_user_with_org)):
 from app.services.email_service import upsert_leads_to_hub
 
 @router.post("/leads/import")
-def import_leads(items: List[Lead], current_user: UserInDB = Depends(get_current_user_with_org)):
+def import_leads(items: Annotated[List[Lead], Body(max_length=1000)], current_user: UserInDB = Depends(get_current_user_with_org)):
     # Convert Pydantic models to dicts
     data = [l.dict() for l in items]
     count = upsert_leads_to_hub(data, org_id=current_user.org_id)

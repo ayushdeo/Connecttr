@@ -1,7 +1,7 @@
 # ---- simple campaign store (MongoDB-based) ----
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-import time, uuid, os
+from pydantic import BaseModel, Field, field_validator
+import re, time, uuid
 from app.db import get_campaigns_collection, get_audit_collection
 from fastapi import Depends
 from app.core.deps import get_current_user_with_org
@@ -12,9 +12,17 @@ from datetime import datetime
 store_router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
 class CampaignCreateIn(BaseModel):
-    name: str
-    website: str | None = None
+    name: str = Field(max_length=200)
+    website: str | None = Field(default=None, max_length=2000)
     brief: dict
+
+    @field_validator("website")
+    @classmethod
+    def _web_link(cls, v: str | None) -> str | None:
+        # shown as a link in the app: "javascript:..." must never get in
+        if v and ":" in v and not re.match(r"https?://|[\w.-]+:\d+(/|$)", v.strip(), re.I):
+            raise ValueError("must be a website address")
+        return v.strip() if v else v
 
 class CampaignOut(BaseModel):
     id: str

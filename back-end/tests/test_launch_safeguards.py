@@ -138,9 +138,8 @@ def test_postmark_tracking_follows_the_setting(monkeypatch):
 # ---- cross-site writes -----------------------------------------------------------------
 
 def test_cookie_writes_from_another_site_are_refused(client, db, org):
-    from app.core.security import create_access_token
     uid = str(db.users.find_one({"org_id": org["a"]})["_id"])
-    client.cookies.set("access_token", create_access_token(uid))
+    client.cookies.set("access_token", org["token"](uid))
     body = {"company_name": "Evil"}
     r = client.put("/outreach/settings", json=body, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403

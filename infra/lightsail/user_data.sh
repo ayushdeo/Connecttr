@@ -20,6 +20,7 @@ if [ ! -f /swapfile ]; then
 fi
 
 sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
+sed -i 's/^#\?PermitRootLogin .*/PermitRootLogin no/' /etc/ssh/sshd_config
 systemctl reload ssh || true
 
 # Keep container logs from filling the disk

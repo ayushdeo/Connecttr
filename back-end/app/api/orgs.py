@@ -17,6 +17,7 @@ from app.models.user_model import UserInDB
 from app.models.invite_model import OrgInvite
 from app.services.postmark_client import send_postmark_email 
 from app.core.limiter import limiter
+from app.services import sessions
 from fastapi import Request
 
 # Note: postmark_client currently targets leads, might need a generic email sender.
@@ -114,6 +115,7 @@ def update_member_role(
         })
 
     users_coll.update_one({"_id": oid}, {"$set": {"role": role}})
+    sessions.audit(current_user.org_id, current_user.id, "role_changed", member_id=user_id, role=role)
     return {"ok": True}
 
 @router.delete("/members/{user_id}")
@@ -142,6 +144,8 @@ def remove_member(
     # Soft delete or hard delete or just unassign org?
     # Unassign org -> user becomes orphaned.
     users_coll.update_one({"_id": oid}, {"$unset": {"org_id": "", "role": ""}, "$set": {"is_active": False, "removed_at": datetime.utcnow()}})
+    ended = sessions.end_all(user_id)
+    sessions.audit(current_user.org_id, current_user.id, "member_removed", member_id=user_id, sessions_ended=ended)
     return {"ok": True}
 
 # --- Invites ---

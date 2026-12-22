@@ -1,5 +1,7 @@
 # 14. Launch readiness: privacy, outreach compliance, security, accessibility
 
+The later security audit, with newer fixes than the list below, is in [15](15-security-audit.md).
+
 Audit of 2026-12-17. This is an engineering review, not legal advice. Everything
 marked **needs counsel** should be checked by a lawyer in the countries you sell to
 and the countries you email into before real prospects are contacted.

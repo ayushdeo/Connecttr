@@ -42,4 +42,4 @@ Return ONLY this JSON object:
     except Exception as e:  # network errors too: never crash the reply webhook
         # B14: a failed call is "error", not "not_interested", so it can be retried
         log.error("[reply_classifier] failed: %s", e)
-        return {"category": "error", "confidence": 0, "summary": f"LLM error: {e}", "reason": str(e)[:200]}
+        return {"category": "error", "confidence": 0, "summary": "The AI service didn't answer, so this reply isn't sorted yet.", "reason": type(e).__name__}

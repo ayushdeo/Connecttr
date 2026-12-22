@@ -8,6 +8,8 @@ import PublicLayout, { usePageMeta } from "../site/PublicLayout";
 const ERROR_MESSAGES = {
   invite_only: "This Google account hasn't been invited yet. Ask an owner or admin of your organization to invite this address, or request access below.",
   oauth_failed: "Google sign-in didn't finish. Please try again.",
+  account_inactive: "This account no longer has access. Ask an owner or admin of your organization if that's a mistake.",
+  account_mismatch: "This address belongs to a Connecttr account that was created with a different Google account. Ask an owner or admin of your organization, or contact us.",
 };
 
 function GoogleMark() {

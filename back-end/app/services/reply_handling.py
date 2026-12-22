@@ -61,7 +61,7 @@ def draft_reply(message_id: str, org_id: str) -> dict | None:
                             booking_url=settings.get("booking_url", ""), signature=settings.get("signature", ""))
     except Exception as e:
         log.error("[reply_handling] draft failed for %s: %s", message_id, e)
-        db["emails"].update_one({"_id": msg["_id"]}, {"$set": {"reply_draft_error": str(e)[:200]}})
+        db["emails"].update_one({"_id": msg["_id"]}, {"$set": {"reply_draft_error": "The AI service didn't answer. Try again in a minute."}})
         return None
     draft["created_at"] = time.time()
     db["emails"].update_one({"_id": msg["_id"]}, {"$set": {"reply_draft": draft}, "$unset": {"reply_draft_error": ""}})

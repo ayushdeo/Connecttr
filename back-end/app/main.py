@@ -36,7 +36,8 @@ from app.api.email_hub import router as emailhub_router
 
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from app.core.limiter import limiter
+from app.core.http_security import BodyLimit, add_headers
+from app.core.limiter import limiter, within_overall_limit
 
 
 @asynccontextmanager
@@ -45,27 +46,11 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Connecttr Backend", lifespan=lifespan)
+# The API's own docs list every route: handy in dev, a map for attackers in prod
+_docs = {} if not config.IS_PROD else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="Connecttr Backend", lifespan=lifespan, **_docs)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-
-# --- Security Headers Middleware ---
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    # The API only returns JSON plus the small unsubscribe page (inline CSS, one form).
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-    
-    # HSTS (Production Only)
-    # We can detect protocol or env var. Render sets standard headers too.
-    if os.getenv("RENDER") or os.getenv("X_FORWARDED_PROTO") == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        
-    return response
 
 # --- CORS ---
 # STRICT: Only allow the configured production frontend origin.
@@ -93,7 +78,7 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @app.middleware("http")
 async def reject_cross_site_writes(request: Request, call_next):
     if request.method in UNSAFE_METHODS and (
-            request.cookies.get("access_token") or request.cookies.get("refresh_token")):
+            request.cookies.get(config.ACCESS_COOKIE) or request.cookies.get(config.REFRESH_COOKIE)):
         origin = request.headers.get("origin")
         if (origin and origin.rstrip("/") not in TRUSTED_ORIGINS) or \
                 request.headers.get("sec-fetch-site") == "cross-site":
@@ -107,8 +92,9 @@ async def unexpected_error(request: Request, exc: Exception):
     # the route's pattern, not the real path: ids and tokens in it stay out of alerts
     route = getattr(request.scope.get("route"), "path", "unknown route")
     logging.getLogger("nexus").error("Unhandled error on %s %s", request.method, route, exc_info=exc)
-    return JSONResponse({"detail": "Something went wrong on our side. Please try again in a minute."},
-                        status_code=500)
+    # this handler runs outside the middleware, so it adds the headers itself
+    return add_headers(JSONResponse({"detail": "Something went wrong on our side. Please try again in a minute."},
+                                    status_code=500))
 
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -116,18 +102,37 @@ from starlette.middleware.sessions import SessionMiddleware
 app.add_middleware(
     SessionMiddleware,
     secret_key=config.OAUTH_SESSION_KEY,
+    session_cookie=config.OAUTH_COOKIE,
     https_only=config.IS_PROD,  # HTTPS-only outside local dev
     same_site="lax",     # or "none" if cross-site, but usually 'lax' is safer for top-level nav unless specific cross-site needs
     max_age=3600
 )
 
+# Before CORS, so our own frontend can read these refusals when it is on another origin
+app.add_middleware(BodyLimit)
+
+
+@app.middleware("http")
+async def overall_rate_limit(request: Request, call_next):
+    if not within_overall_limit(request):
+        return JSONResponse({"detail": "Too many requests. Please wait a minute and try again."},
+                            status_code=429, headers={"Retry-After": "60"})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True, # Required for cookies/auth
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Accept", "Authorization", "Content-Type"],
 )
+
+# --- Security headers: added last so it wraps everything, refusals included ---
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    return add_headers(await call_next(request))
+
 
 # --- Routers ---
 # Registered before the campaign routers so /campaigns/{cid} doesn't shadow it.

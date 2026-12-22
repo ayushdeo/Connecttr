@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.core.deps import get_current_user_with_org
+from app.core.limiter import limiter
 from app.core.tenancy import get_lead_or_404, public_id, to_jsonable
 from app.db import get_database
 from app.models.user_model import UserInDB
@@ -87,6 +88,7 @@ def _public(doc: dict) -> dict:
 # ---- Cal.com webhook ----------------------------------------------------------
 
 @router.post("/meetings/webhooks/calcom/{hook_id}")
+@limiter.limit("120/minute")
 async def calcom_webhook(hook_id: str, request: Request):
     """Cal.com signs the raw body with the webhook secret (X-Cal-Signature-256, hex HMAC-SHA256)."""
     settings = ost.find_by_webhook_id(hook_id)
@@ -94,7 +96,7 @@ async def calcom_webhook(hook_id: str, request: Request):
         raise HTTPException(404, "Unknown webhook")
     raw = await request.body()
     expected = hmac.new(settings["booking_webhook_secret"].encode(), raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, request.headers.get("X-Cal-Signature-256", "")):
+    if not hmac.compare_digest(expected.encode(), request.headers.get("X-Cal-Signature-256", "").encode()):
         raise HTTPException(401, "Bad signature")
     try:
         data = json.loads(raw or b"{}")

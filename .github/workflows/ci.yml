@@ -5,6 +5,9 @@ on:
     branches: [main, revamp]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -12,8 +15,8 @@ jobs:
       run:
         working-directory: back-end
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version-file: back-end/.python-version
           cache: pip
@@ -21,6 +24,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check app tests --select E9,F821
       - run: pytest -q
+      # known vulnerabilities in the exact versions we ship
+      - run: pip install pip-audit && pip-audit -r requirements.txt
 
   frontend:
     runs-on: ubuntu-latest
@@ -28,13 +33,17 @@ jobs:
       run:
         working-directory: front-end
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: front-end/package-lock.json
       - run: npm ci
+      # Packages that reach the browser. Build tools (react-scripts) are left out: they
+      # never see visitors' input. "critical" because react-router 6 has advisories that
+      # don't apply here (docs/15-security-audit.md); lower it to "high" after moving to 7.
+      - run: npm audit --omit=dev --audit-level=critical
       - run: npx react-scripts test --watchAll=false
         env:
           CI: "true"
@@ -49,8 +58,8 @@ jobs:
       run:
         working-directory: outreach-engine
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
@@ -58,12 +67,20 @@ jobs:
       # Unit tests plus the MongoDB integration tests (Testcontainers uses the runner's Docker)
       - run: mvn -B verify
 
+  # The production web server config and API image, run with the same restrictions as
+  # deploy/docker-compose.prod.yml, and asked for the headers they should send
+  hosting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: bash deploy/test-hosting.sh
+
   # Dump, encrypt, restore and compare against a real MongoDB
   backup:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: shellcheck -S warning -x -P deploy deploy/backup.sh deploy/restore.sh deploy/test-backup.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: shellcheck -S warning -x -P deploy deploy/backup.sh deploy/restore.sh deploy/test-backup.sh deploy/test-hosting.sh
       - run: bash deploy/test-backup.sh
 
   terraform:
@@ -75,8 +92,8 @@ jobs:
       run:
         working-directory: ${{ matrix.stack }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false -input=false
       - run: terraform validate

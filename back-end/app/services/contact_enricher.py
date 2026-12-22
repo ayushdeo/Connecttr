@@ -3,6 +3,7 @@ import os, re, socket, time, logging, requests
 
 log = logging.getLogger("nexus")
 from bs4 import BeautifulSoup
+from app.core.safe_fetch import safe_get
 from urllib.parse import urljoin, urlparse
 
 EMAIL_RE = re.compile(
@@ -38,7 +39,7 @@ def _is_social_url(url: str) -> bool:
 
 def _safe_get(url: str, timeout: int = 12) -> tuple[str, str]:
     try:
-        r = requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
+        r = safe_get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
         if r.status_code < 400:
             return r.text, r.url
     except Exception:

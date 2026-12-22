@@ -6,6 +6,7 @@
 #                                       address as a sender, back to Settings
 #   GET  /mailboxes                  -> the org's connected mailboxes
 #   DELETE /mailboxes/{id}           -> revoke at Google and forget it
+import hmac
 import logging
 import uuid
 from datetime import datetime
@@ -51,15 +52,21 @@ def connect(request: Request, current_user: UserInDB = Depends(get_current_user_
     except mailbox_crypto.MailboxKeyError as e:
         log.error("[mailboxes] %s", e)
         return RedirectResponse(_settings_url("not_configured"), status_code=302)
+    # The state goes to Google and also into a cookie. Without the cookie, someone could
+    # send their own consent link to a victim, whose mailbox would join the sender's org.
     state = gmail.make_state(current_user.org_id, current_user.id)
-    return RedirectResponse(gmail.consent_url(state, current_user.email), status_code=302)
+    response = RedirectResponse(gmail.consent_url(state, current_user.email), status_code=302)
+    response.set_cookie(config.MAILBOX_COOKIE, state, max_age=gmail.STATE_MAX_AGE, httponly=True,
+                        secure=config.IS_PROD, samesite="lax")
+    return response
 
 
 @router.get("/google/callback", include_in_schema=False)
 @limiter.limit("10/minute")
 def callback(request: Request, state: str = "", code: str = "", error: str = ""):
     data = gmail.read_state(state)
-    if not data:
+    started_here = hmac.compare_digest(request.cookies.get(config.MAILBOX_COOKIE, "").encode(), state.encode())
+    if not data or not started_here:
         return RedirectResponse(_settings_url("expired"), status_code=302)
     if error or not code:
         return RedirectResponse(_settings_url("cancelled"), status_code=302)

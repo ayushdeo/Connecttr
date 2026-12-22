@@ -185,10 +185,10 @@ def run_discovery_job(job_id: str, campaign: dict, org_id: str) -> None:
                 **{"counts.with_email": with_email})
     except LLMConfigError as e:
         log.error("[job %s] LLM configuration error: %s", job_id, e)
-        _update(job_id, status="failed", error=f"AI provider error: {e}", finished_at=_now())
-    except Exception as e:
+        _update(job_id, status="failed", error="The AI service isn't set up correctly. Please tell your administrator.", finished_at=_now())
+    except Exception:
         log.exception("[job %s] discovery failed", job_id)
-        _update(job_id, status="failed", error=str(e)[:500], finished_at=_now())
+        _update(job_id, status="failed", error="The search stopped because of a problem on our side. Please try again in a few minutes.", finished_at=_now())
 
 
 def list_candidates(campaign_id: str, org_id: str, job_id: str) -> list[dict]:

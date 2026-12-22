@@ -95,3 +95,9 @@ html:not(.dark) :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-amb
 html:not(.dark) :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-emerald-500, .text-green-300, .text-green-400, .text-teal-300) { color: #17603a; }
 html:not(.dark) :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-300, .text-red-400, .text-red-500) { color: #a3182f; }
 html:not(.dark) :is(.text-blue-300, .text-blue-400, .text-sky-300, .text-sky-400, .text-cyan-300) { color: #1d4d8f; }
+
+/* Page background before the app starts, and the no-JavaScript message. Here and not
+   inline in index.html: the Content-Security-Policy allows no inline styles. */
+html { background: #f4ede0; }
+html.dark { background: #0b1426; }
+.no-js { font-family: system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.6; color: #f4ede0; }

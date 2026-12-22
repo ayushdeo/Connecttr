@@ -23,7 +23,7 @@ def verify_postmark_basic_auth(authorization: str | None = Header(None)) -> None
         user, _, given = base64.b64decode(authorization[6:]).decode().partition(":")
     except Exception:
         raise HTTPException(status_code=401, detail="Bad credentials")
-    ok_user = hmac.compare_digest(user, config.POSTMARK_WEBHOOK_USER)
-    ok_pass = hmac.compare_digest(given, password)
+    ok_user = hmac.compare_digest(user.encode(), config.POSTMARK_WEBHOOK_USER.encode())
+    ok_pass = hmac.compare_digest(given.encode(), password.encode())
     if not (ok_user and ok_pass):
         raise HTTPException(status_code=401, detail="Bad credentials", headers={"WWW-Authenticate": "Basic"})

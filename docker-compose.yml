@@ -5,7 +5,7 @@ services:
   mongo:
     image: mongo:7
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"  # no password: this computer only
     volumes:
       - mongo-data:/data/db
 
@@ -16,7 +16,7 @@ services:
     environment:
       MONGO_URI: mongodb://mongo:27017
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on: [mongo]
 
   outreach-engine:
@@ -27,7 +27,7 @@ services:
       MONGO_DB_NAME: ${MONGO_DB_NAME:-kodingbolte_db}
       OUTREACH_SENDER: log   # dry run: logs emails instead of sending
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     depends_on: [mongo]
 
 volumes:

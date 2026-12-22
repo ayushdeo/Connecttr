@@ -1,18 +1,18 @@
 import os
+from bson import ObjectId
 from fastapi import APIRouter, Request, Depends, HTTPException, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from authlib.integrations.starlette_client import OAuth
 from starlette.config import Config
-from starlette.middleware.sessions import SessionMiddleware
-from app.models.user_model import UserCreate, UserInDB
+from app.models.user_model import UserInDB
 from app.db import get_users_collection
 from app.core.security import create_access_token
-from jose import jwt, JWTError
-from datetime import datetime, timedelta
+from datetime import datetime
 
 
 import logging
 from app.core import config
+from app.services import sessions
 
 log = logging.getLogger("nexus")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -24,14 +24,14 @@ def _frontend() -> str:
 
 def _set_auth_cookies(response, access_token: str, refresh_token: str) -> None:
     kw = config.auth_cookie_kwargs()
-    response.set_cookie(key="access_token", value=access_token, max_age=config.ACCESS_COOKIE_MAX_AGE, **kw)
-    response.set_cookie(key="refresh_token", value=refresh_token, max_age=config.REFRESH_COOKIE_MAX_AGE, **kw)
+    response.set_cookie(key=config.ACCESS_COOKIE, value=access_token, max_age=config.ACCESS_COOKIE_MAX_AGE, **kw)
+    response.set_cookie(key=config.REFRESH_COOKIE, value=refresh_token, max_age=config.REFRESH_COOKIE_MAX_AGE, **kw)
 
 
 def _clear_auth_cookies(response) -> None:
     # delete_cookie must repeat SameSite/Secure or browsers may keep the cookie (F3)
     kw = config.auth_cookie_kwargs()
-    for key in ("access_token", "refresh_token"):
+    for key in (config.ACCESS_COOKIE, config.REFRESH_COOKIE):
         response.delete_cookie(key, secure=kw["secure"], samesite=kw["samesite"], httponly=True)
 
 # --- OAuth Setup ---
@@ -69,11 +69,8 @@ async def login_google(request: Request):
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
-from app.db import get_users_collection, get_orgs_collection, get_audit_collection, get_sessions_collection, get_invites_collection
+from app.db import get_users_collection, get_orgs_collection, get_audit_collection, get_invites_collection
 from app.models.org_model import Organization
-import time
-import secrets
-import hashlib
 from app.core.deps import get_current_user # Usage for logout
 
 @router.get("/callback/google", name="auth_callback_google")
@@ -100,6 +97,11 @@ async def auth_callback_google(request: Request):
     google_id = user_info.get("sub")
     name = user_info.get("name")
     picture = user_info.get("picture")
+
+    # Accounts are matched by email, so Google must have confirmed the person owns it
+    if not email or not google_id or user_info.get("email_verified") is not True:
+        log.warning("Sign-in refused: email address not verified by Google")
+        return RedirectResponse(url=f"{_frontend()}/login?error=oauth_failed")
     
     # 3. Upsert User & Organization Logic
     users_coll = get_users_collection()
@@ -110,7 +112,16 @@ async def auth_callback_google(request: Request):
     
     if existing_user:
         user_id = str(existing_user["_id"])
+        if not existing_user.get("is_active", True):
+            sessions.audit(existing_user.get("org_id"), user_id, "sign_in_refused", reason="account inactive")
+            return RedirectResponse(url=f"{_frontend()}/login?error=account_inactive")
+        # Same address but another Google account: the address was reassigned to someone
+        # else (common at companies). They must not inherit this account.
+        if existing_user.get("provider_user_id") not in (None, "", google_id):
+            sessions.audit(existing_user.get("org_id"), user_id, "sign_in_refused", reason="different Google account")
+            return RedirectResponse(url=f"{_frontend()}/login?error=account_mismatch")
         update_data = {
+            "provider_user_id": google_id,
             "name": name, 
             "picture": picture, 
             "last_login": datetime.utcnow()
@@ -129,7 +140,6 @@ async def auth_callback_google(request: Request):
             user_org_id = existing_user["org_id"]
             # 2. Migration safety: If role is missing, set to "owner" if they match org.owner_id
             if not existing_user.get("role"):
-                from bson import ObjectId
                 org = orgs_coll.find_one({"_id": ObjectId(user_org_id)})
                 if org and org.get("owner_id") == user_id:
                     update_data["role"] = "owner"
@@ -185,7 +195,6 @@ async def auth_callback_google(request: Request):
             )
             audit_action, audit_meta = "invite_accepted", {"invite_id": str(invite["_id"])}
         else:
-            from bson import ObjectId
             orgs_coll.update_one({"_id": ObjectId(org_id)}, {"$set": {"owner_id": user_id}})
             audit_action, audit_meta = "self_signup", {"mode": config.SIGNUP_MODE}
 
@@ -199,23 +208,12 @@ async def auth_callback_google(request: Request):
         })
 
     # 4. Session & Token Issuance
-    # Generate Refresh Token
-    refresh_token = secrets.token_urlsafe(64)
-    refresh_token_hash = hashlib.sha256(refresh_token.encode()).hexdigest()
-    
-    # Store Session
-    get_sessions_collection().insert_one({
-        "user_id": user_id,
-        "refresh_token_hash": refresh_token_hash,
-        "created_at": datetime.utcnow(),
-        "expires_at": datetime.utcnow() + timedelta(days=30),
-        "user_agent": request.headers.get("user-agent"),
-        "ip": request.client.host if request.client else None
-    })
-    
-    # Create Access Token
-    access_token = create_access_token(subject=user_id)
-    
+    session_id, refresh_token = sessions.start(
+        user_id, request.headers.get("user-agent"), request.client.host if request.client else None)
+    access_token = create_access_token(user_id, session_id)
+    signed_in = users_coll.find_one({"_id": ObjectId(user_id)}) or {}
+    sessions.audit(signed_in.get("org_id"), user_id, "signed_in")
+
     # 5. Redirect to Frontend with Cookie
     frontend_url = os.getenv("FRONTEND_ORIGIN")
     if not frontend_url:
@@ -227,37 +225,29 @@ async def auth_callback_google(request: Request):
     return response
 
 @router.post("/refresh")
+@limiter.limit("60/minute")
 async def refresh_token_endpoint(request: Request):
-    refresh_token = request.cookies.get("refresh_token")
+    refresh_token = request.cookies.get(config.REFRESH_COOKIE)
     if not refresh_token:
         raise HTTPException(status_code=401, detail="No refresh token")
-        
-    token_hash = hashlib.sha256(refresh_token.encode()).hexdigest()
-    sessions_coll = get_sessions_collection()
-    
-    now = datetime.utcnow()
-    session = sessions_coll.find_one({"refresh_token_hash": token_hash})
-    if not session or (session.get("expires_at") and session["expires_at"] < now):
-        # Potential reuse detection could go here (if using rotating families)
+
+    rotated = sessions.rotate(refresh_token)
+    user = None
+    if rotated and ObjectId.is_valid(rotated[0]["user_id"]):
+        user = get_users_collection().find_one({"_id": ObjectId(rotated[0]["user_id"])})
+    if not user or not user.get("is_active", True):
         response = JSONResponse(content={"message": "Invalid session"}, status_code=401)
         _clear_auth_cookies(response)
         return response
-        
-    # Rotate Token
-    new_refresh_token = secrets.token_urlsafe(64)
-    new_hash = hashlib.sha256(new_refresh_token.encode()).hexdigest()
-    
-    sessions_coll.update_one(
-        {"_id": session["_id"]},
-        {"$set": {"refresh_token_hash": new_hash, "last_refresh": now,
-                  "expires_at": now + timedelta(seconds=config.REFRESH_COOKIE_MAX_AGE)}}
-    )
-    
-    user_id = session["user_id"]
-    new_access_token = create_access_token(subject=user_id)
-    
+
+    session, new_token = rotated
     response = JSONResponse(content={"message": "Token refreshed"})
-    _set_auth_cookies(response, new_access_token, new_refresh_token)
+    access_token = create_access_token(session["user_id"], str(session["_id"]))
+    if new_token:
+        _set_auth_cookies(response, access_token, new_token)
+    else:  # another tab just rotated it: the browser already has the new refresh cookie
+        response.set_cookie(key=config.ACCESS_COOKIE, value=access_token, max_age=config.ACCESS_COOKIE_MAX_AGE,
+                            **config.auth_cookie_kwargs())
     return response
 
 @router.get("/me")
@@ -270,21 +260,31 @@ async def read_users_me(request: Request):
 
 @router.post("/logout")
 async def logout(request: Request):
-    refresh_token = request.cookies.get("refresh_token")
+    refresh_token = request.cookies.get(config.REFRESH_COOKIE)
     if refresh_token:
-        token_hash = hashlib.sha256(refresh_token.encode()).hexdigest()
-        get_sessions_collection().delete_one({"refresh_token_hash": token_hash})
-        
+        sessions.end_by_token(refresh_token)
     response = JSONResponse(content={"message": "Logged out"})
     _clear_auth_cookies(response)
     return response
 
-# Removed get_current_user implementation from here as it is now in deps.py
-# If any file imports it from here, we need to fix that or re-export it.
-# For backward compatibility within this module (if needed):
-# from app.core.deps import get_current_user
+
+# --- Where am I signed in? ---------------------------------------------------
+
+@router.get("/sessions")
+def list_sessions(request: Request, current_user: UserInDB = Depends(get_current_user)):
+    return sessions.listing(current_user.id, request.state.session_id)
 
 
-# re-export for compatibility if needed, though best to update imports
-from app.core.deps import get_current_user
+@router.delete("/sessions/{session_id}")
+def end_session(session_id: str, current_user: UserInDB = Depends(get_current_user)):
+    if not sessions.end(session_id, current_user.id):
+        raise HTTPException(404, "That session has already ended")
+    sessions.audit(current_user.org_id, current_user.id, "session_ended")
+    return {"ok": True}
 
+
+@router.post("/sessions/end-others")
+def end_other_sessions(request: Request, current_user: UserInDB = Depends(get_current_user)):
+    count = sessions.end_all(current_user.id, keep=request.state.session_id)
+    sessions.audit(current_user.org_id, current_user.id, "other_sessions_ended", count=count)
+    return {"ended": count}

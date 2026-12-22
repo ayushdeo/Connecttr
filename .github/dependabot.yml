@@ -1,0 +1,59 @@
+# Weekly update pull requests, one per ecosystem. Security fixes come separately and at
+# once if "Dependabot security updates" is on in the repository settings.
+# GitHub reads this file from the default branch only.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /back-end
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /front-end
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: maven
+    directory: /outreach-engine
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: terraform
+    directory: /infra/aws
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: terraform
+    directory: /infra/lightsail
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /back-end
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /front-end
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /outreach-engine
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 } # let bad releases be caught before we take them
+    groups:
+      routine: { patterns: ["*"], update-types: [minor, patch] }

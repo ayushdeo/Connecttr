@@ -105,8 +105,17 @@ def auth_cookie_kwargs() -> dict:
     return {"httponly": True, "secure": False, "samesite": "lax"}
 
 
+# "__Host-" makes browsers refuse the cookie unless it is Secure, for this exact host
+# and Path=/, so a sibling subdomain can't plant one. It needs HTTPS, so not in dev.
+_COOKIE_PREFIX = "__Host-" if IS_PROD else ""
+ACCESS_COOKIE = f"{_COOKIE_PREFIX}access_token"
+REFRESH_COOKIE = f"{_COOKIE_PREFIX}refresh_token"
+OAUTH_COOKIE = f"{_COOKIE_PREFIX}session"
+MAILBOX_COOKIE = f"{_COOKIE_PREFIX}mailbox_connect"
+
 ACCESS_COOKIE_MAX_AGE = 30 * 60
-REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
+REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60  # signed out after this long without use
+SESSION_MAX_DAYS = int(os.getenv("SESSION_MAX_DAYS") or 90)  # and after this long regardless
 
 
 # --- Limits per organization and day (UTC). An organization document can override
