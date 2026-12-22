@@ -296,3 +296,23 @@ print("ok")
     r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60,
                        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     assert r.stdout.strip().endswith("ok"), r.stderr[-1500:]
+
+
+def test_hostile_text_cannot_stall_the_server():
+    import time
+    from app.services import company_analyzer, contact_enricher, outreach_settings
+    start = time.perf_counter()
+    outreach_settings.subject_problem("re" + " " * 100_000)
+    company_analyzer._focus_content("[a](" + "a](" * 50_000)
+    contact_enricher.EMAIL_RE.findall("%" * 100_000)
+    assert time.perf_counter() - start < 2
+    assert outreach_settings.subject_problem("Re [2] : hi") and not outreach_settings.subject_problem("Reaching out: hi")
+    assert company_analyzer._focus_content("[Home](/)\nWe shoot [launches](/x) well") == "We shoot [launches](/x) well"
+    assert contact_enricher.EMAIL_RE.findall("write to maya@studio.example.com today") == ["maya@studio.example.com"]
+
+
+def test_booking_ids_are_always_text(db, two_orgs):
+    from app.api.meetings import handle_calcom
+    db.meetings.insert_one({"org_id": two_orgs["org_a"], "external_id": "real", "status": "booked"})
+    handle_calcom(two_orgs["org_a"], {"triggerEvent": "BOOKING_CANCELLED", "payload": {"uid": {"$ne": None}}})
+    assert db.meetings.find_one({})["status"] == "booked"

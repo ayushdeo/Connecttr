@@ -8,9 +8,9 @@ from urllib.parse import urljoin, urlparse
 
 EMAIL_RE = re.compile(
     r"(?<![\w\-/])"
-    r"[A-Z0-9._%+-]+"
+    r"[A-Z0-9._%+-]{1,64}"  # bounded, so a hostile page can't make this slow
     r"@"
-    r"[A-Z0-9.-]+\.[A-Z]{2,24}"
+    r"[A-Z0-9.-]{1,253}\.[A-Z]{2,24}"
     r"(?!\.(?:png|jpg|jpeg|gif|webp|svg|css|js|pdf))",
     re.I,
 )

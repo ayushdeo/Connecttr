@@ -24,7 +24,11 @@ def _focus_content(text: str, max_chars: int = 8000) -> str:
     """Strip navigation noise and truncate to information-dense content."""
     lines = text.split("\n")
     # Drop lines that are pure markdown link lists (nav menus, footers)
-    lines = [l for l in lines if not re.match(r"^\[.+\]\(.+\)\s*$", l.strip())]
+    def is_link_line(line: str) -> bool:
+        line = line.strip()
+        return line.startswith("[") and line.endswith(")") and "](" in line
+
+    lines = [l for l in lines if not is_link_line(l)]
     focused = "\n".join(lines)
     focused = re.sub(r"\n{3,}", "\n\n", focused).strip()
     return focused[:max_chars]

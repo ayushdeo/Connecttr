@@ -27,7 +27,7 @@ DEFAULTS = {
 }
 
 # A first email may not dress up as a reply or forward (CAN-SPAM: deceptive subject lines)
-_FAKE_THREAD = re.compile(r"^\s*(re|fwd?|fw|aw|wg|tr|rv|sv|vs)\s*(\[\d+\])?\s*:", re.I)
+_FAKE_THREAD = re.compile(r"^\s*(re|fwd?|fw|aw|wg|tr|rv|sv|vs)\s*(?:\[\d+\]\s*)?:", re.I)
 
 
 def subject_problem(subject: str) -> str | None:

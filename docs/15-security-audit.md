@@ -22,6 +22,7 @@ penetration test and not a certification** (SOC 2, ISO 27001): don't describe it
 | 11 | Low | Campaign website links could hold `javascript:` addresses. | Web addresses only. | `test_campaign_links…` |
 | 12 | Low | Security headers were missing on refusals and errors, HSTS depended on a Render variable, customer data could be cached, and the AWS CloudFront setup sent none. | One set everywhere. The site's Content-Security-Policy no longer allows inline styles or images from any site. | `deploy/test-hosting.sh` |
 | 13 | Low | Containers ran with more rights than needed; build steps used movable version tags; the deploy trusted whichever server answered. | Read-only, no extra privileges; pinned to exact commits; optional pinned server key. | `deploy/test-hosting.sh` |
+| 14 | Low | Crafted text could stall some checks for a long time, and a booking ID from Cal.com could act as a database query within the same organization. Found by CodeQL. | Faster patterns, bounded input, IDs forced to text. | `test_hostile_text…`, `test_booking_ids…` |
 
 ## Already in place
 

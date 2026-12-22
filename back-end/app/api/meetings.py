@@ -108,7 +108,7 @@ async def calcom_webhook(hook_id: str, request: Request):
 def handle_calcom(org_id: str, data: dict) -> dict:
     trigger = data.get("triggerEvent") or ""
     p = data.get("payload") or {}
-    uid = p.get("uid") or p.get("bookingId")
+    uid = str(p.get("uid") or p.get("bookingId") or "")[:200] or None  # text, never a query object
     if trigger == "PING":
         return {"ok": True}
     leads = get_database()["leads"]
@@ -119,7 +119,7 @@ def handle_calcom(org_id: str, data: dict) -> dict:
     for a in p.get("attendees") or []:
         if lead:
             break
-        email = (a.get("email") or "").strip()
+        email = str(a.get("email") or "").strip()[:254]
         if email:
             lead = leads.find_one({"org_id": org_id, "email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
     if trigger == "BOOKING_CANCELLED":

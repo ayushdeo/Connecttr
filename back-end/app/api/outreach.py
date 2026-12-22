@@ -22,7 +22,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 class SenderIn(BaseModel):
     name: str = Field(default="", max_length=100)
-    email: str
+    email: str = Field(max_length=254)
 
     @field_validator("email")
     @classmethod
@@ -54,7 +54,7 @@ class SettingsIn(BaseModel):
 
 
 class BlockIn(BaseModel):
-    email: str
+    email: str = Field(max_length=254)
 
 
 @router.get("/outreach/settings")

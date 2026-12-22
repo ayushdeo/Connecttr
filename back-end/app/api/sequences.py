@@ -46,7 +46,7 @@ class StepIn(BaseModel):
 class EnrollIn(BaseModel):
     campaign_id: str
     lead_id: str
-    from_email: str
+    from_email: str = Field(max_length=254)
     steps: list[StepIn] = Field(min_length=1, max_length=MAX_STEPS)
 
     @field_validator("from_email")
@@ -61,7 +61,7 @@ class EnrollIn(BaseModel):
 class GenerateIn(BaseModel):
     campaign_id: str
     lead_ids: list[str] = Field(min_length=1, max_length=10)
-    from_email: str
+    from_email: str = Field(max_length=254)
     steps: int = Field(default=3, ge=1, le=MAX_STEPS)
     first_email: StepIn | None = Field(default=None, description="keep this as step 1, AI writes the follow-ups")
 
