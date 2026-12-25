@@ -30,11 +30,10 @@ and tracks meetings on a pipeline board.
 | Gmail refresh token | Customer mailbox | Google OAuth | `mailboxes` (AES-256-GCM) | Google, Atlas | Until disconnected |
 | Company name, domain, web text | Prospects (companies) | Public web via Serper, Scrape.do | `lead_candidates`, `leads` | Serper, Scrape.do, Gemini | 90 days if unused; otherwise as leads |
 | Name, role, work email (found or guessed) | Prospects (people) | Public web, pattern guessing, optional Hunter.io | `leads` | Hunter.io (if enabled), Gemini, Atlas | 12 months without activity (org can change); erasable |
-| Emails sent and received, reply text, category | Prospects | Gmail / Postmark | `emails`, `outbound_messages` | Google, Postmark (optional), Gemini | With the lead; erasable per person |
-| Opens and clicks | Prospects | Postmark (only if the org turns tracking on) | `events` | Postmark | 24 months |
+| Emails sent and received, reply text, category | Prospects | Gmail | `emails`, `outbound_messages` | Google, Gemini | With the lead; erasable per person |
 | Meetings | Prospects | Cal.com webhook | `meetings` | Cal.com | With the lead; erasable per person |
 | Opt-outs | Prospects | Unsubscribe, bounce, complaint, erasure | `suppressions` (email + reason only) | Atlas | Kept so they aren't contacted again |
-| Contact form | Site visitors | Form | `contact_requests` | Atlas, Postmark (notification, optional) | **12 months (TTL index)** |
+| Contact form | Site visitors | Form | `contact_requests` | Atlas (read on the Messages page by `BOOTSTRAP_ADMIN_EMAILS`) | **12 months (TTL index)** |
 
 Roles: Connecttr is a **processor** for the prospect data its customers collect and
 email, and a **controller** for its own users, contact-form senders and site. This split
@@ -63,8 +62,7 @@ leads would turn the policy into an enforced rule.
   (`outreach_ack_at`), as well as having a postal address set (`app/services/outreach_settings.py`).
 - First emails can't use a "Re:", "Fwd:" or similar prefix (CAN-SPAM deceptive subject);
   AI drafts have it stripped (`subject_problem`, `strip_fake_thread`).
-- Postmark open/click tracking is **off by default** and an org-level opt-in; the Java
-  engine never tracks; Gmail sending never tracks (`postmark_client.py`, `PostmarkEmailSender.java`).
+- Emails carry no open or click tracking.
 - Prospect export (`GET /privacy/leads/{id}/export`) and erasure (`DELETE /privacy/leads/{id}`),
   owner/admin only, audited; erasure keeps only the address on the do-not-contact list
   unless told otherwise (`app/api/privacy.py`). Buttons in Email Hub.
@@ -121,7 +119,7 @@ leads would turn the policy into an enforced rule.
 | No retention periods | Daily job. Prospects: 12 months without activity (each org can pick 1 month to 10 years; Won deals stay). Unused search results 90 days, events 24 months, audit log 12 months, expired sessions daily | `maintenance.py` |
 | No backups | Nightly, encrypted, checked, 14 days, optional S3 copy, restore script; CI backs up and restores a real MongoDB | `deploy/backup.sh`, `restore.sh` |
 | No per-org limits | Per day: 200 cold emails (Email Hub and sequences together), 10 lead searches, 500 AI jobs; override per org with `limits` on the organization document | `org_limits.py`, `OrgGate.java` |
-| No reputation brake | Cold email pauses for the whole org above 8% bounces (5+) or 0.3% complaints (2+) in 7 days; an admin resumes it. Admins can also pause by hand. Complaints are only visible for Postmark sends: Gmail doesn't report them | same |
+| No reputation brake | Cold email pauses for the whole org above 8% bounces (5+) or 0.3% complaints (2+) in 7 days; an admin resumes it. Admins can also pause by hand. Gmail doesn't report complaints, so in practice bounces decide | same |
 | One key for everything | Separate keys for sessions, unsubscribe links, sign-in and mailbox connection (HKDF); `JWT_KEY` and `UNSUBSCRIBE_KEY` can be fully independent | `config.py` |
 | No error monitoring | Grouped in `error_reports`, alerts by webhook or email without the values being processed; watches the engine and backups too | `error_alerts.py` |
 

@@ -28,7 +28,6 @@ def add_headers(response):
 
 
 MAX_BODY = 2 * 1024 * 1024
-MAX_WEBHOOK_BODY = 40 * 1024 * 1024  # Postmark sends a reply's attachments inline
 
 
 class BodyTooLarge(Exception):
@@ -44,10 +43,9 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = MAX_WEBHOOK_BODY if scope["path"].startswith("/emailhub/webhooks/") else MAX_BODY
         refuse = add_headers(JSONResponse({"detail": "That request is too large"}, status_code=413))
         length = dict(scope["headers"]).get(b"content-length", b"")
-        if length.isdigit() and int(length) > limit:
+        if length.isdigit() and int(length) > MAX_BODY:
             return await refuse(scope, receive, send)
 
         seen, started = 0, False
@@ -56,7 +54,7 @@ class BodyLimit:
             nonlocal seen
             message = await receive()
             seen += len(message.get("body", b""))
-            if seen > limit:
+            if seen > MAX_BODY:
                 raise BodyTooLarge
             return message
 

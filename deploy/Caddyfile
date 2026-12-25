@@ -7,7 +7,7 @@
 	# API: strip /api and pass through; uvicorn trusts X-Forwarded-* from here
 	handle_path /api/* {
 		request_body {
-			max_size 40MB
+			max_size 2MB
 		}
 		reverse_proxy api:8000
 	}

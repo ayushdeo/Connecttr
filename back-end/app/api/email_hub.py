@@ -1,10 +1,9 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Body
 from pydantic import BaseModel, EmailStr, Field
 import time, uuid
-from typing import Annotated, List, Optional, Dict, Any
+from typing import Annotated, List, Optional
 
 from app.services.email_writer import generate_email_templates
-from app.services.postmark_client import send_postmark_email
 from app.services.reply_classifier import classify_reply
 from app.services.email_service import check_send_limits, upsert_leads_to_hub, is_domain_blacklisted, process_bounce
 from app.db import get_leads_collection, get_emails_collection
@@ -17,14 +16,13 @@ log = logging.getLogger("uvicorn")
 from fastapi import Depends
 from app.core.deps import get_current_user_with_org
 from app.core.tenancy import find_lead, get_lead_or_404, find_campaign, doc_filter, public_id, to_jsonable
-from app.core.webhooks import verify_postmark_basic_auth
 from app.api.pipeline import verify_api_key
 from app.models.user_model import UserInDB
 from app.services import gmail, org_limits
 from app.services import outreach_settings as ost
 from app.services.events import record_event
 from app.services.reply_handling import draft_reply, on_inbound
-from app.services.suppression import is_suppressed, stop_sequence, suppress
+from app.services.suppression import is_suppressed, stop_sequence
 
 # ---- models
 class Lead(BaseModel):
@@ -89,7 +87,7 @@ def make_templates(body: TemplateReq, current_user: UserInDB = Depends(get_curre
         raise HTTPException(502, "The AI model returned no usable drafts. Check the LLM settings and try again.")
     return {"lead": lead_out, "templates": tpl}
 
-# ---- send via Postmark
+# ---- send from a connected Gmail mailbox
 from app.core.limiter import limiter
 from app.db import get_database
 from datetime import datetime
@@ -201,57 +199,33 @@ def send_email(request: Request, body: SendReq, current_user: UserInDB = Depends
 
     subject = body.draft.get("subject", "(no subject)")
     mailbox = gmail.find_mailbox(org_id, str(body.from_email))
-    thread_fields = {}
-    if mailbox:
-        # Send from the user's own Gmail; stay in the lead's thread if there is one
-        if mailbox.get("status") == "reconnect":
-            raise HTTPException(400, f"Reconnect {mailbox['email']} in Settings → Outreach; Google access expired")
-        prev = emails_col.find_one({"org_id": org_id, "lead_id": public_id(lead), "thread_id": {"$exists": True},
-                                    "mailbox_email": mailbox["email"]}, sort=[("created_at", -1)])
-        refs = (prev or {}).get("references", [])
+    if not mailbox:
+        raise HTTPException(400, f"Connect {body.from_email} in Settings → Outreach first: email is sent from your own Gmail")
+    if mailbox.get("status") == "reconnect":
+        raise HTTPException(400, f"Reconnect {mailbox['email']} in Settings → Outreach; Google access expired")
+    # Stay in the lead's thread if there is one
+    prev = emails_col.find_one({"org_id": org_id, "lead_id": public_id(lead), "thread_id": {"$exists": True},
+                                "mailbox_email": mailbox["email"]}, sort=[("created_at", -1)])
+    refs = (prev or {}).get("references", [])
+    if cold:
+        org_limits.take(org_id, "sends")
+    try:
+        sent = gmail.send(mailbox, to_email=recipient, subject=subject, body=text_body,
+                          thread_id=(prev or {}).get("thread_id"),
+                          in_reply_to=(prev or {}).get("rfc_message_id"), references=refs,
+                          headers={h["Name"]: h["Value"] for h in headers})
+    except gmail.GmailError as e:
         if cold:
-            org_limits.take(org_id, "sends")
-        try:
-            sent = gmail.send(mailbox, to_email=recipient, subject=subject, body=text_body,
-                              thread_id=(prev or {}).get("thread_id"),
-                              in_reply_to=(prev or {}).get("rfc_message_id"), references=refs,
-                              headers={h["Name"]: h["Value"] for h in headers})
-        except gmail.GmailError as e:
-            if cold:
-                org_limits.give_back(org_id, "sends")
-            raise HTTPException(502 if e.retryable else 400, str(e))
-        provider, provider_id = "gmail", sent["id"]
-        thread_fields = {"thread_id": sent["thread_id"], "rfc_message_id": sent["message_id"],
-                         "mailbox_email": mailbox["email"],
-                         "references": [*refs, *([prev["rfc_message_id"]] if prev and prev.get("rfc_message_id") else [])][-10:]}
-    else:
-        # Reply to the latest email in this conversation we know the Message-ID of
-        # (an earlier step, or the prospect's own reply)
-        prev = emails_col.find_one({"org_id": org_id, "lead_id": public_id(lead), "provider": "postmark",
-                                    "rfc_message_id": {"$type": "string"}}, sort=[("created_at", -1)])
-        refs = (prev or {}).get("references", [])
+            org_limits.give_back(org_id, "sends")
+        raise HTTPException(502 if e.retryable else 400, str(e))
+    except Exception:
         if cold:
-            org_limits.take(org_id, "sends")
-        try:
-            resp = send_postmark_email(
-                campaign_id=body.campaign_id,
-                lead_id=public_id(lead),
-                to_email=recipient,
-                from_email=body.from_email,
-                subject=subject,
-                text_body=text_body,
-                extra_headers=headers,
-                track=bool(ost.get_settings(org_id).get("track_engagement")),
-                in_reply_to=(prev or {}).get("rfc_message_id"), references=refs,
-            )
-        except Exception:
-            if cold:
-                org_limits.give_back(org_id, "sends")
-            raise
-        provider, provider_id = "postmark", resp.get("MessageID")
-        if resp.get("RfcMessageId"):
-            thread_fields = {"rfc_message_id": resp["RfcMessageId"],
-                             "references": [*refs, *([prev["rfc_message_id"]] if prev else [])][-10:]}
+            org_limits.give_back(org_id, "sends")
+        raise
+    provider, provider_id = "gmail", sent["id"]
+    thread_fields = {"thread_id": sent["thread_id"], "rfc_message_id": sent["message_id"],
+                     "mailbox_email": mailbox["email"],
+                     "references": [*refs, *([prev["rfc_message_id"]] if prev and prev.get("rfc_message_id") else [])][-10:]}
 
     # persist message with performance metadata
     msg = {
@@ -461,6 +435,8 @@ def gmail_inbound(body: GmailInbound, background: BackgroundTasks):
         record_event(body.org_id, "bounced", lead_id=body.lead_id, campaign_id=body.campaign_id,
                      dedupe_key=f"bounced:gmail:{body.gmail_message_id}")
         org_limits.check_reputation(body.org_id)
+        if lead.get("email"):  # two bounces at one domain stop further sends to it
+            process_bounce(lead.get("campaign_id"), lead["email"], body.org_id)
         return {"ok": True, "status": "bounce"}
     msg = ingest_reply(lead, body.campaign_id or lead.get("campaign_id"), text=body.text, subject=body.subject,
                        provider="gmail", provider_msg_id=body.gmail_message_id, sender=body.sender,
@@ -469,164 +445,3 @@ def gmail_inbound(body: GmailInbound, background: BackgroundTasks):
                               "mailbox_email": body.mailbox_email})
     return {"ok": True, "status": "stored" if msg else "duplicate"}
 
-
-# ---- webhooks (Postmark)
-@router.get("/webhooks/postmark/inbound")
-def postmark_inbound_check():
-    """
-    Simple check endpoint for Postmark UI.
-    """
-    return {"ok": True, "message": "Inbound webhook ready"}
-
-@router.post("/webhooks/postmark/inbound", dependencies=[Depends(verify_postmark_basic_auth)])
-def postmark_inbound(background: BackgroundTasks, payload: Dict[str, Any] = Body(default={})):
-    """
-    Handle inbound replies from Postmark.
-    Stops sequence and marks lead as Responded.
-    [SYNC] Uses threadpool to avoid blocking event loop with PyMongo.
-    """
-    # Authenticated by verify_postmark_basic_auth (S3)
-
-    # 2. Parse Metadata
-    # MailboxHash will be "<campaignId>.<leadId>" from Reply-To r+<cid>.<lid>@...
-    mailbox_hash = payload.get("MailboxHash") or ""
-    parts = mailbox_hash.split(".", 1)
-    
-    cid = parts[0] if len(parts) > 0 else None
-    lid = parts[1] if len(parts) > 1 else None
-
-    text = payload.get("TextBody") or ""
-    subj = payload.get("Subject") or ""
-    msg_id = payload.get("MessageID")
-
-    if not lid:
-        log.warning(f"[Webhook] No lead ID found in MailboxHash: {mailbox_hash}")
-        # We store it for manual review, but can't link effectively
-        # return 200 to avoid retries
-        return {"ok": True, "status": "orphaned"}
-    
-    lead = get_leads_collection().find_one({"id": lid, "campaign_id": cid})
-    if not lead:
-        log.warning(f"[Webhook] Reply for unknown lead/campaign: {mailbox_hash}")
-        return {"ok": True, "status": "orphaned"}
-    # The prospect's Message-ID and References, so our answer threads under their reply
-    hdrs = {(h.get("Name") or "").lower(): h.get("Value") or "" for h in payload.get("Headers") or []
-            if isinstance(h, dict)}
-    rfc_id = (hdrs.get("message-id") or "").strip() or None
-    extra = {"rfc_message_id": rfc_id, "references": hdrs.get("references", "").split()[-10:]} if rfc_id else None
-    try:
-        ingest_reply(lead, cid, text=text, subject=subj, provider="postmark", provider_msg_id=msg_id,
-                     sender=payload.get("From"), background=background, extra=extra)
-    except Exception:
-        log.exception("Postmark inbound webhook failed")  # always 200 so Postmark doesn't retry forever
-    return {"ok": True}
-
-@router.get("/webhooks/postmark/events")
-def postmark_events_check():
-    """
-    Simple check endpoint for Postmark UI.
-    """
-    return {"ok": True, "message": "Events webhook ready"}
-
-@router.post("/webhooks/postmark/events", dependencies=[Depends(verify_postmark_basic_auth)])
-def postmark_events(data: Dict[str, Any] | List[Dict[str, Any]] = Body(default={})):
-    """
-    Handle delivery/open/click/bounce/spam events.
-    [SYNC] Uses threadpool to avoid blocking event loop with PyMongo.
-    """
-    # Authenticated by verify_postmark_basic_auth (S3)
-    items = data if isinstance(data, list) else [data]
-    
-    emails_col = get_emails_collection()
-    leads_col = get_leads_collection()
-    
-    count = 0
-    try:
-        for ev in items:
-            msg_id = ev.get("MessageID")
-            etype = ev.get("RecordType")  # Delivery, Open, Click, Bounce, SpamComplaint
-            
-            # update message events
-            msg = emails_col.find_one({"provider_msg_id": msg_id}, max_time_ms=200)
-            lid = None
-            
-            if msg:
-                lid = msg.get("lead_id")
-                kind = {"Delivery": "delivered", "Open": "opened", "Click": "clicked",
-                        "Bounce": "bounced", "SpamComplaint": "spam"}.get(etype)
-                if kind:
-                    # first open/click per message counts; Postmark retries are ignored
-                    record_event(msg.get("org_id"), kind, lead_id=lid, campaign_id=msg.get("campaign_id"),
-                                 step=msg.get("sequence_step"), variant=msg.get("sent_variant"),
-                                 dedupe_key=f"{kind}:{msg_id}")
-                event_entry = {"type": etype, "t": time.time(),
-                               "recipient": ev.get("Recipient") or ev.get("Email"),
-                               "detail": ev.get("Description") or ev.get("Type")}
-                emails_col.update_one(
-                    {"_id": msg["_id"]},
-                    {"$push": {"events": event_entry}}
-                )
-            else:
-                pass
-    
-            if not lid:
-                continue
-    
-            # 2. Handle State Transitions
-            # Find lead (support ObjectId fallback)
-            # The message row knows the org; fall back to the id alone for old rows
-            lead_q = {"id": lid}
-            if msg.get("org_id"):
-                lead_q["org_id"] = msg["org_id"]
-            lead = leads_col.find_one(lead_q)
-            if not lead:
-                continue
-            filter_q = doc_filter(lead)
-                
-            current_status = lead.get("status")
-    
-            updates = {}
-            
-            if etype == "Open" or etype == "Click":
-                # Only mark Opened if not already further along
-                if current_status in (None, "New", "Sent"):
-                    updates["status"] = "Opened"
-            
-            elif etype == "Bounce":
-                # HARD STOP
-                updates["status"] = "Bounced"
-                updates["sequence_active"] = False
-                updates["sequence_reason_stopped"] = "bounced"
-                
-            elif etype == "SpamComplaint":
-                # HARD STOP + DO NOT CONTACT
-                updates["status"] = "SpamComplaint"
-                updates["sequence_active"] = False
-                updates["sequence_reason_stopped"] = "spam_complaint"
-                updates["do_not_contact"] = True
-                
-            if updates:
-                leads_col.update_one(filter_q, {"$set": updates})
-            if etype == "Bounce":
-                stop_sequence(lead.get("org_id"), lead.get("id"), "bounced")
-            elif etype == "SpamComplaint":
-                suppress(lead.get("org_id"), lead.get("email"), "spam_complaint", lead_id=lead.get("id"))
-            
-            if etype in ("Bounce", "SpamComplaint"):
-                org_limits.check_reputation(lead.get("org_id"))
-
-            # 3. EXTRA: Process Bounce Feedback Loop
-            if etype == "Bounce":
-                # Need org_id and email
-                email = lead.get("email")
-                org_id = lead.get("org_id")
-                if email and org_id:
-                    process_bounce(lead.get("campaign_id"), email, org_id)
-                
-            count += 1
-    except Exception:
-        log.exception("Postmark events webhook failed")
-        # Return OK so Postmark doesn't retry endlessly specific malformed events
-        pass
-            
-    return {"ok": True, "count": count}

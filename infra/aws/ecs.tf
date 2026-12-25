@@ -118,14 +118,11 @@ locals {
       { name = "OUTREACH_DAILY_CAP", value = tostring(var.outreach_daily_cap) },
       # one allowance for Email Hub and sequences, so the API's value decides
       { name = "ORG_DAILY_SENDS", value = lookup(local.api_environment, "ORG_DAILY_SENDS", "200") },
-      { name = "POSTMARK_BROADCAST", value = lookup(local.api_environment, "POSTMARK_BROADCAST", "") },
-      { name = "INBOUND_DOMAIN", value = lookup(local.api_environment, "INBOUND_DOMAIN", "") },
       # Gmail replies go to the API through CloudFront (the load balancer only accepts CloudFront)
       { name = "API_INTERNAL_URL", value = local.api_environment["BACKEND_PUBLIC_URL"] },
     ]
     secrets = [
       { name = "MONGO_URI", valueFrom = local.secret_refs["MONGO_URI"] },
-      { name = "POSTMARK_TOKEN", valueFrom = local.secret_refs["POSTMARK_TOKEN"] },
       { name = "API_SECRET", valueFrom = local.secret_refs["API_SECRET"] },
       { name = "GOOGLE_CLIENT_ID", valueFrom = local.secret_refs["GOOGLE_CLIENT_ID"] },
       { name = "GOOGLE_CLIENT_SECRET", valueFrom = local.secret_refs["GOOGLE_CLIENT_SECRET"] },

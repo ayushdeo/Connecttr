@@ -18,9 +18,6 @@ DEFAULTS = {
     "booking_url": "",      # Cal.com / Calendly link, used in reply drafts
     "company_name": "",
     "signature": "",
-    # Open/click tracking (Postmark only; Gmail sends never carry it). Off unless
-    # an admin turns it on: it is personal data about the recipient.
-    "track_engagement": False,
     # Say in the footer where the address came from (GDPR Art. 14). On unless turned off.
     "source_notice": True,
     "privacy_url": "",      # the customer's own privacy notice, linked from the footer

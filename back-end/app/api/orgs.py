@@ -1,5 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, Body, BackgroundTasks
-from typing import List, Optional
+from fastapi import APIRouter, HTTPException, Depends, Body
 from datetime import datetime, timedelta
 import secrets, os
 import logging
@@ -15,12 +14,10 @@ from app.core.tenancy import to_jsonable
 from app.core.deps import get_current_user_with_org, RoleChecker
 from app.models.user_model import UserInDB
 from app.models.invite_model import OrgInvite
-from app.services.postmark_client import send_postmark_email 
 from app.core.limiter import limiter
 from app.services import sessions
 from fastapi import Request
 
-# Note: postmark_client currently targets leads, might need a generic email sender.
 # For now, we'll assume we can use it or extend it.
 
 router = APIRouter(prefix="/orgs", tags=["orgs"])
@@ -31,28 +28,17 @@ ROLES = ("owner", "admin", "member")
 INVITE_ROLES_BY_INVITER = {"owner": {"admin", "member"}, "admin": {"member"}}
 
 
-def _send_invite_email(to_email: str, invite_link: str, subject: str, campaign_id: str) -> None:
-    """Runs after the response is sent (B15: no retry sleeps inside the request).
-    Postmark's client already raises on failure; one retry is enough here."""
-    for attempt in range(2):
-        try:
-            send_postmark_email(
-                campaign_id=campaign_id,
-                lead_id="system",
-                to_email=to_email,
-                from_email=os.getenv("POSTMARK_FROM_EMAIL", "support@connecttr.com"),
-                subject=subject,
-                text_body=f"You have been invited to join an organization on Connecttr.\n\nClick here to accept: {invite_link}\n\nThis link expires in 7 days.",
-                html_body=f"<p>You have been invited to join an organization on Connecttr.</p><p><a href='{invite_link}'>Accept Invite</a></p><p>This link expires in 7 days.</p>"
-            )
-            return
-        except Exception:
-            logger.error(f"Invite email failed on attempt {attempt+1}", exc_info=True)
-    logger.error("Invite email not sent; the inviter can share the link manually.", extra={"email": to_email})
-
-
 def _invite_link(token: str) -> str:
     return f"{(os.getenv('FRONTEND_ORIGIN') or '').rstrip('/')}/login?invite={token}"
+
+
+def _fresh_link(invites_coll, invite: dict) -> str:
+    """The invite's link. An expired one gets a new token and another 7 days."""
+    if invite.get("expires_at") and invite["expires_at"] < datetime.utcnow():
+        fresh = {"token": secrets.token_urlsafe(32), "expires_at": datetime.utcnow() + timedelta(days=7)}
+        invites_coll.update_one({"_id": invite["_id"]}, {"$set": fresh})
+        invite = {**invite, **fresh}
+    return _invite_link(invite["token"])
 
 # --- Members ---
 
@@ -154,7 +140,6 @@ def remove_member(
 @limiter.limit("5/minute")
 def create_invite(
     request: Request,
-    background: BackgroundTasks,
     email: str = Body(..., embed=True),
     role: str = Body("member", embed=True),
     current_user: UserInDB = Depends(get_current_user_with_org),
@@ -175,7 +160,7 @@ def create_invite(
     # Check pending invite
     existing = invites_coll.find_one({"email": email, "org_id": current_user.org_id, "status": "pending"})
     if existing:
-        return {"ok": True, "message": "Invite already pending", "token": existing["token"]} 
+        return {"ok": True, "message": "Invite already pending", "invite_link": _fresh_link(invites_coll, existing)}
 
     token = secrets.token_urlsafe(32)
     invite = OrgInvite(
@@ -190,7 +175,6 @@ def create_invite(
     invites_coll.insert_one(invite.dict(exclude={"id"}))
     
     invite_link = _invite_link(token)
-    background.add_task(_send_invite_email, email, invite_link, "You've been invited to Connecttr", "system-invite")
 
     # Audit Log
     get_audit_collection().insert_one({
@@ -202,7 +186,7 @@ def create_invite(
         "timestamp": datetime.utcnow()
     })
     logger.info("Invite created", extra={"email": email, "role": role, "org_id": current_user.org_id})
-    return {"ok": True, "token": token, "invite_link": invite_link, "email_queued": True}
+    return {"ok": True, "invite_link": invite_link}
 
 @router.get("/invites")
 def list_invites(
@@ -216,12 +200,11 @@ def list_invites(
         invites.append(to_jsonable(doc))
     return invites
 
-@router.post("/invites/{invite_id}/resend")
+@router.post("/invites/{invite_id}/link")
 @limiter.limit("5/minute")
-def resend_invite(
+def invite_link_again(
     request: Request,
     invite_id: str,
-    background: BackgroundTasks,
     current_user: UserInDB = Depends(get_current_user_with_org),
     _ = Depends(RoleChecker(["owner", "admin"]))
 ):
@@ -236,35 +219,21 @@ def resend_invite(
         raise HTTPException(404, "Invite not found")
         
     if invite.get("status") != "pending":
-         raise HTTPException(400, f"Cannot resend an invite with status '{invite.get('status')}'")
+         raise HTTPException(400, f"This invite can't be shared: its status is '{invite.get('status')}'")
 
-    # If expired, regenerate token and extend expiry
-    if invite.get("expires_at") and invite["expires_at"] < datetime.utcnow():
-        new_token = secrets.token_urlsafe(32)
-        new_expiry = datetime.utcnow() + timedelta(days=7)
-        invites_coll.update_one(
-            {"_id": oid},
-            {"$set": {"token": new_token, "expires_at": new_expiry}}
-        )
-        invite["token"] = new_token
-        invite["expires_at"] = new_expiry
-
-    token = invite["token"]
-    email = invite["email"]
-    invite_link = _invite_link(token)
-    background.add_task(_send_invite_email, email, invite_link, "Reminder: You've been invited to Connecttr", "system-invite-resend")
+    email, invite_link = invite["email"], _fresh_link(invites_coll, invite)
 
     get_audit_collection().insert_one({
         "org_id": current_user.org_id,
         "user_id": current_user.id,
-        "action": "invite_resent",
+        "action": "invite_link_copied",
         "resource": "org",
         "metadata": {"invite_id": invite_id, "email": email},
         "timestamp": datetime.utcnow()
     })
     
-    logger.info("Invite resent", extra={"invite_id": invite_id, "email": email, "org_id": current_user.org_id})
-    return {"ok": True, "message": "Invite email queued", "invite_link": invite_link}
+    logger.info("Invite link copied", extra={"invite_id": invite_id, "email": email, "org_id": current_user.org_id})
+    return {"ok": True, "invite_link": invite_link}
 
 @router.delete("/invites/{invite_id}")
 def revoke_invite(

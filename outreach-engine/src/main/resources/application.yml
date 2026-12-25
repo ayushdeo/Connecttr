@@ -28,8 +28,8 @@ outreach:
   daily-cap: 30
   # all mailboxes of one organization together; the Python API reads the same variable
   org-daily-cap: ${ORG_DAILY_SENDS:200}
-  # gmail = send from mailboxes users connected in Settings (default; any other
-  #         from address is only logged); log = dry run only; postmark = Postmark
+  # gmail = send from mailboxes users connected in Settings (default; messages from any
+  #         other address wait); log = dry run only
   sender: gmail
   reply-poll-interval: 5m
   gmail:
@@ -39,7 +39,3 @@ outreach:
   api:
     url: ${API_INTERNAL_URL:http://localhost:8000}
     secret: ${API_SECRET:}
-  postmark:
-    token: ${POSTMARK_TOKEN:}
-    message-stream: ${POSTMARK_BROADCAST:}
-    inbound-domain: ${INBOUND_DOMAIN:}

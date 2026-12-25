@@ -46,7 +46,7 @@ def explain_intent(lead_id: str, current_user=Depends(get_current_user_with_org)
 @router.post("/webhooks/engagement", dependencies=[Depends(verify_api_key)])
 def engagement_webhook(data: Dict[str, Any]):
     """
-    Unified engagement updates (Postmark, LinkedIn, CRM). Internal: needs X-API-KEY (S3).
+    Unified engagement updates (LinkedIn, CRM). Internal: needs X-API-KEY (S3).
     Body: {"org_id", "lead_id" or "email", "event": "open"|"click"|"reply"}.
     Triggers multiplier, score recalculation, and intent history write.
     """

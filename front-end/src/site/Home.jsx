@@ -11,8 +11,8 @@ import HowItWorks from "./HowItWorks";
 const SAFEGUARDS = [
   ["Nothing sends without approval", "Every generated email starts as a draft in your queue."],
   ["Postal address and unsubscribe", "Added to every cold email, with one-click unsubscribe headers. Cold sending stays locked until your address is set."],
-  ["One do-not-contact list", "Unsubscribes, bounces and spam complaints are honoured across all of your campaigns."],
-  ["Tracking is off by default", "Open and click tracking only runs if an admin turns it on. Gmail sends carry no tracking at all."],
+  ["One do-not-contact list", "Unsubscribes, opt-out replies and bounces are honoured across all of your campaigns."],
+  ["No open or click tracking", "Emails go out as plain text, with no tracking image and no rewritten links."],
   ["Daily limits", "Each connected mailbox sends at most 30 emails a day unless you change it."],
   ["Honest subject lines", "A first email can't pretend to be a reply or a forward (no “Re:” or “Fwd:”)."],
 ];

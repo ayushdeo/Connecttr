@@ -156,6 +156,9 @@ app.include_router(mailboxes_router)
 from app.api.public import router as public_router
 app.include_router(public_router)
 
+from app.api.site_admin import router as site_admin_router
+app.include_router(site_admin_router)
+
 from app.api.privacy import router as privacy_router
 app.include_router(privacy_router)
 

@@ -57,8 +57,8 @@ export default function OutreachSettings() {
     try {
       const r = await api.put("/outreach/settings", { [k]: value });
       // only the rules: the rest of the form may hold edits that aren't saved yet
-      const { outreach_ack_at, track_engagement, source_notice } = r.data;
-      setForm(f => ({ ...f, outreach_ack_at, track_engagement, source_notice }));
+      const { outreach_ack_at, source_notice } = r.data;
+      setForm(f => ({ ...f, outreach_ack_at, source_notice }));
     } catch (e) {
       setMsg(errMsg(e, "Could not save"));
     }
@@ -153,19 +153,6 @@ export default function OutreachSettings() {
           </div>
         </div>
         <div className="flex items-start gap-3">
-          <input id="os-track" type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-royal-amethyst" disabled={!canEdit}
-            checked={!!form.track_engagement} onChange={e => setRule("track_engagement", e.target.checked)}
-            aria-describedby="os-track-help" />
-          <div>
-            <label htmlFor="os-track" className="text-sm text-mist font-semibold">Track opens and clicks</label>
-            <p id="os-track-help" className="text-xs text-soft-violet mt-1 leading-relaxed">
-              Off by default. When on, emails sent through Postmark include a tracking image and tracked links; opens are
-              unreliable and tracking is personal data, so mention it in your own privacy notice. Emails sent from a
-              connected Gmail mailbox are never tracked.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
           <input id="os-source" type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-royal-amethyst" disabled={!canEdit}
             checked={form.source_notice !== false} onChange={e => setRule("source_notice", e.target.checked)}
             aria-describedby="os-source-help" />
@@ -250,7 +237,7 @@ export default function OutreachSettings() {
               <Plus size={14} /> Add sender
             </button>
           )}
-          <p className="text-[11px] text-soft-violet">Connected mailboxes are added here automatically. Any other address is only sent through Email Hub's provider (Postmark), which needs that domain verified.</p>
+          <p className="text-[11px] text-soft-violet">Connected mailboxes are added here automatically. Any other address can't send until you connect its Gmail mailbox above.</p>
         </div>
       </div>
 
@@ -298,7 +285,7 @@ export default function OutreachSettings() {
 
       <div className="pt-4 border-t border-overlay/5">
         <span className={labelCls}>Do not contact ({blocked.length})</span>
-        <p className="text-[11px] text-soft-violet mb-2">Unsubscribes, spam complaints and blocked addresses. Nobody on this list can be emailed again.</p>
+        <p className="text-[11px] text-soft-violet mb-2">Unsubscribes, opt-out replies and blocked addresses. Nobody on this list can be emailed again.</p>
         <div className="flex gap-2 mb-3">
           <input className={input} value={blockEmail} onChange={e => setBlockEmail(e.target.value)} placeholder="someone@company.com" aria-label="Address to block" />
           <button onClick={block} disabled={!blockEmail.includes("@")}

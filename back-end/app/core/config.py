@@ -70,12 +70,6 @@ MAILBOX_TOKEN_KEY = os.getenv("MAILBOX_TOKEN_KEY", "").strip()
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
-# --- Webhooks ------------------------------------------------------------------
-# Postmark sends HTTP basic auth if the webhook URL contains credentials:
-#   https://<user>:<password>@api.example.com/emailhub/webhooks/postmark/inbound
-POSTMARK_WEBHOOK_USER = os.getenv("POSTMARK_WEBHOOK_USER", "postmark")
-POSTMARK_WEBHOOK_PASSWORD = os.getenv("POSTMARK_WEBHOOK_PASSWORD", "")
-
 # --- Access / signup ---------------------------------------------------------
 # SIGNUP_MODE=invite : only invited emails (and BOOTSTRAP_ADMIN_EMAILS) can join
 # SIGNUP_MODE=open   : anyone with a Google account gets their own organization
@@ -88,6 +82,11 @@ def can_self_signup(email: str | None) -> bool:
     if not email:
         return False
     return SIGNUP_MODE == "open" or email.strip().lower() in BOOTSTRAP_ADMIN_EMAILS
+
+
+def is_site_admin(email: str | None) -> bool:
+    """The people who run this Connecttr (they can read contact form messages)."""
+    return bool(email) and email.strip().lower() in BOOTSTRAP_ADMIN_EMAILS
 
 
 # --- Cookies -----------------------------------------------------------------
@@ -142,7 +141,6 @@ ORG_DELETION_GRACE_DAYS = int(os.getenv("ORG_DELETION_GRACE_DAYS") or 7)
 MAINTENANCE_ENABLED = _bool("MAINTENANCE_ENABLED", IS_PROD)
 
 # --- Error alerts (app/services/error_alerts.py) ----------------------------------
-ALERT_EMAIL = os.getenv("ALERT_EMAIL", "").strip()
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL", "").strip()  # Slack-style: {"text": "..."}
 
 
@@ -171,8 +169,6 @@ def check_startup() -> None:
                 problems.append("MAILBOX_TOKEN_KEY must be 32 bytes, base64-encoded")
         except (binascii.Error, ValueError):
             problems.append("MAILBOX_TOKEN_KEY is not valid base64")
-    if os.getenv("POSTMARK_TOKEN") and len(POSTMARK_WEBHOOK_PASSWORD) < 16:
-        problems.append("POSTMARK_TOKEN is set but POSTMARK_WEBHOOK_PASSWORD is missing or shorter than 16 characters")
     if problems:
         raise RuntimeError(
             "Refusing to start with ENV=prod: " + "; ".join(problems)

@@ -14,10 +14,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param dailyCap      sends per mailbox (org + from address) per UTC day
  * @param orgDailyCap   sends per organization per UTC day, across mailboxes (ORG_DAILY_SENDS,
  *                      the same variable the Python API reads); 0 stops sequences
- * @param sender        "gmail" (default: send from connected Gmail mailboxes, dry-run log
- *                      for any other address), "log" (dry run only) or "postmark"
+ * @param sender        "gmail" (default: send from connected Gmail mailboxes; messages
+ *                      from any other address wait) or "log" (dry run only)
  * @param workerId      name written on claimed messages; defaults to the host name
- * @param postmark      Postmark settings, used when sender = postmark
  * @param gmail         Google OAuth client and the key that decrypts stored refresh tokens
  * @param api           the Python API, which receives replies the poller finds
  * @param replyPollInterval how often Gmail threads are checked for replies
@@ -32,7 +31,6 @@ public record OutreachProperties(
         int orgDailyCap,
         String sender,
         String workerId,
-        Postmark postmark,
         Gmail gmail,
         Api api,
         Duration replyPollInterval) {
@@ -45,7 +43,6 @@ public record OutreachProperties(
         if (dailyCap <= 0) dailyCap = 30;
         if (sender == null || sender.isBlank()) sender = "gmail";
         if (workerId == null || workerId.isBlank()) workerId = defaultWorkerId();
-        if (postmark == null) postmark = new Postmark(null, null, null, null);
         if (gmail == null) gmail = new Gmail(null, null, null, null, null);
         if (api == null) api = new Api(null, null);
         if (replyPollInterval == null) replyPollInterval = Duration.ofMinutes(5);
@@ -74,18 +71,6 @@ public record OutreachProperties(
     public record Api(String url, String secret) {
         public Api {
             if (url == null || url.isBlank()) url = "http://localhost:8000";
-        }
-    }
-
-    /**
-     * @param token         Postmark server token
-     * @param messageStream Postmark message stream (e.g. "outbound" or "broadcast")
-     * @param inboundDomain replies go to r+campaign.lead@inboundDomain, as in the Python sender
-     * @param apiUrl        override for tests; defaults to Postmark's API
-     */
-    public record Postmark(String token, String messageStream, String inboundDomain, String apiUrl) {
-        public Postmark {
-            if (apiUrl == null || apiUrl.isBlank()) apiUrl = "https://api.postmarkapp.com/email";
         }
     }
 

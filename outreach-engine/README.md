@@ -9,7 +9,7 @@ Python API                         MongoDB: outbound_messages              outre
 /sequences/enroll   -> draft  ─┐
 /sequences/approve  -> approved├─> claim due (atomic) -> sending -> send -> sent
 /sequences/cancel   -> cancelled                              │          └─> next step due in N days
-reply/bounce webhooks set lead flags ───────────────────────> stop rules cancel the rest
+replies and bounces set lead flags   ───────────────────────> stop rules cancel the rest
 ```
 
 ## What it does on each poll (every 30 s)
@@ -26,8 +26,8 @@ reply/bounce webhooks set lead flags ──────────────�
 4. **Enforces the per-mailbox daily cap** (`mailbox_usage`, one counter per org + sender +
    UTC day, taken with a conditional `$inc`). Over the cap, the message moves to the
    next day with a little jitter, and that wait doesn't count as a failed attempt.
-5. **Sends** through Postmark (same Reply-To and headers as the Python sender, so replies
-   and bounces reach the existing webhooks) or, by default, a dry-run sender that only logs.
+5. **Sends** from the Gmail mailbox the user connected. A message whose address isn't connected
+   waits, with the reason shown on it. `OUTREACH_SENDER=log` only logs, for dry runs.
 6. **On success**, records the email in the lead's thread (`emails`), moves the lead to
    `Sent`, and makes the next step due `delay_days` later. **On failure**, retryable errors
    (timeouts, 429, 5xx) back off 2 → 4 → 8 minutes up to 3 attempts, and permanent ones
@@ -37,18 +37,18 @@ reply/bounce webhooks set lead flags ──────────────�
 
 ```powershell
 # needs JDK 21; MongoDB from `docker compose up -d mongo`
-mvn spring-boot:run                       # dry run: logs instead of sending
+$env:OUTREACH_SENDER = "log"; mvn spring-boot:run   # dry run: logs instead of sending
 mvn verify                                # unit tests + MongoDB integration tests (Docker)
 ```
 
 | Setting (env var) | Default | |
 |---|---|---|
 | `MONGO_URI`, `MONGO_DB_NAME` | localhost, `kodingbolte_db` | same database as the API |
-| `OUTREACH_SENDER` | `log` | `postmark` to really send |
+| `OUTREACH_SENDER` | `gmail` | `log` for a dry run |
 | `OUTREACH_DAILY_CAP` | 30 | per sending address per UTC day |
 | `OUTREACH_POLL_INTERVAL`, `OUTREACH_BATCH_SIZE` | 30s, 20 | |
 | `OUTREACH_MAX_ATTEMPTS`, `OUTREACH_LEASE` | 3, 5m | |
-| `POSTMARK_TOKEN`, `POSTMARK_BROADCAST`, `INBOUND_DOMAIN` | | required when the sender is `postmark` |
+| `MAILBOX_TOKEN_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | same values as the API; without them messages wait |
 
 Health: `GET :8081/actuator/health`. On AWS it runs as its own ECS Fargate service with
 no inbound traffic ([docs/13](../docs/13-aws-deployment.md)).

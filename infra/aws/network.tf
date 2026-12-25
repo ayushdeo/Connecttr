@@ -1,6 +1,6 @@
 # A small VPC with two public subnets. No NAT gateway (it would cost more than
 # everything else combined): tasks get public IPs for outbound calls (MongoDB
-# Atlas, LLM and search APIs, Postmark), and security groups block inbound.
+# Atlas, LLM and search APIs, Gmail), and security groups block inbound.
 
 resource "aws_vpc" "main" {
   cidr_block           = "10.40.0.0/16"

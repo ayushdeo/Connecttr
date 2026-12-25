@@ -16,7 +16,6 @@ import com.connecttr.outreach.send.GmailEmailSender;
 import com.connecttr.outreach.store.MailboxStore;
 import com.connecttr.outreach.worker.ApiClient;
 import com.connecttr.outreach.send.LogEmailSender;
-import com.connecttr.outreach.send.PostmarkEmailSender;
 import com.connecttr.outreach.store.OutboundStore;
 
 import tools.jackson.databind.ObjectMapper;
@@ -42,7 +41,7 @@ public class OutreachConfig {
         GmailClient client = new GmailClient(props.gmail(), mailboxes, http, json, clock);
         if (!client.configured()) {
             log.warn("Gmail is not configured (MAILBOX_TOKEN_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET): "
-                    + "sequences from connected mailboxes are held, others are logged only");
+                    + "sequences are held until it is");
         }
         return client;
     }
@@ -57,14 +56,12 @@ public class OutreachConfig {
     }
 
     @Bean
-    EmailSender emailSender(OutreachProperties props, ObjectMapper json, HttpClient http, GmailClient gmail,
-                            MailboxStore mailboxes, Clock clock) {
+    EmailSender emailSender(OutreachProperties props, GmailClient gmail, MailboxStore mailboxes, Clock clock) {
         EmailSender sender = switch (props.sender().toLowerCase()) {
-            case "gmail" -> new GmailEmailSender(gmail, mailboxes, new LogEmailSender(), clock);
-            case "postmark" -> new PostmarkEmailSender(props.postmark(), http, json);
+            case "gmail" -> new GmailEmailSender(gmail, mailboxes, clock);
             case "log" -> new LogEmailSender();
             default -> throw new IllegalStateException("Unknown outreach.sender '" + props.sender()
-                    + "'. Use gmail, log or postmark.");
+                    + "'. Use gmail or log.");
         };
         log.info("outreach engine: sender={} dailyCap={} poll={} worker={}", sender.name(), props.dailyCap(),
                 props.pollInterval(), props.workerId());
