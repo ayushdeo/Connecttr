@@ -1,61 +1,41 @@
-from fastapi import Depends, HTTPException, status, Request
-from jose import jwt, JWTError
-from app.models.user_model import UserInDB
-from app.core.security import SECRET_KEY, ALGORITHM
-from typing import List, Optional
+from typing import List
 
-
-# We can re-use the logic or just import it. 
-# Ideally, we move `get_current_user` HERE to avoid circular dependencies with `auth.py`.
-# But `auth.py` is where `router` is defined.
-# Let's see if `auth.py` imports `deps`.
-# If `auth.py` imports `deps`, then `deps` cannot import `auth.py`.
-# The best practice is to put `get_current_user` logic in `deps.py`.
-
-# REFACTORING: We will reimplement get_current_user here and fix imports in other files later if needed.
-# Or we can just import the logic if we extract it properly.
-# `auth.py` has the OAuth endpoints.
-# Let's implement `get_current_user` here properly.
-
-import os
-from app.db import get_users_collection, get_orgs_collection
 from bson import ObjectId
+from fastapi import Depends, HTTPException, Request, status
+
+from app.core import config
+from app.core.security import InvalidToken, read_access_token
+from app.db import get_users_collection
+from app.models.user_model import UserInDB
+from app.services import sessions
+
 
 async def get_current_user(request: Request) -> UserInDB:
-    token = request.cookies.get("access_token")
+    token = request.cookies.get(config.ACCESS_COOKIE)
     if not token:
-        # Fallback to Authorization header
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ")[1]
-    
+        auth_header = request.headers.get("Authorization") or ""
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        if user_id is None:
-            raise HTTPException(status_code=401, detail="Invalid token")
-    except JWTError:
+        claims = read_access_token(token)
+    except InvalidToken:
         raise HTTPException(status_code=401, detail="Invalid token")
-        
-    users_coll = get_users_collection()
-    try:
-        user = users_coll.find_one({"_id": ObjectId(user_id)})
-    except:
-        raise HTTPException(status_code=401, detail="Invalid user ID")
-        
+    user_id, session_id = str(claims["sub"]), str(claims["sid"])
+    # signing out, or being removed from the organization, ends access right away
+    if not ObjectId.is_valid(user_id) or not sessions.is_live(session_id, user_id):
+        raise HTTPException(status_code=401, detail="Session ended")
+
+    user = get_users_collection().find_one({"_id": ObjectId(user_id)})
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
-        
-    user["id"] = str(user["_id"])
-    if "_id" in user:
-        del user["_id"]
+    user["id"] = str(user.pop("_id"))
+    request.state.session_id = session_id
     return UserInDB(**user)
 
 

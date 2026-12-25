@@ -1,28 +1,34 @@
-from datetime import datetime, timedelta
-from typing import Any, Union
-from jose import jwt
-from passlib.context import CryptContext
-import os
+# app/core/security.py
+# Access tokens: short-lived, signed, and tied to one session (`sid`), so signing out
+# or revoking the session stops them at once instead of when they expire.
+import time
 
-# Configuration
-SECRET_KEY = os.getenv("SECRET_KEY", "supersecretkey_change_me_in_production")
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import OctKey
+
+from app.core.config import ACCESS_COOKIE_MAX_AGE, JWT_KEY
+
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30 * 24 * 60  # 30 days for MVP
+_KEY = OctKey.import_key(JWT_KEY)
+_CLAIMS = jwt.JWTClaimsRegistry(exp={"essential": True}, sub={"essential": True}, sid={"essential": True})
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+class InvalidToken(Exception):
+    pass
 
-def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
 
-def create_access_token(subject: Union[str, Any], expires_delta: timedelta = None) -> str:
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    
-    to_encode = {"exp": expire, "sub": str(subject)}
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return encoded_jwt
+def create_access_token(user_id: str, session_id: str) -> str:
+    now = int(time.time())
+    # same life as its cookie; the browser renews it with the refresh token
+    claims = {"sub": str(user_id), "sid": str(session_id), "iat": now, "exp": now + ACCESS_COOKIE_MAX_AGE}
+    return jwt.encode({"alg": ALGORITHM}, claims, _KEY)
+
+
+def read_access_token(token: str) -> dict:
+    try:
+        claims = jwt.decode(token, _KEY, algorithms=[ALGORITHM]).claims
+        _CLAIMS.validate(claims)
+        return claims
+    except (JoseError, ValueError, TypeError) as e:
+        raise InvalidToken from e

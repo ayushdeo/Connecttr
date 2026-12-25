@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { API } from "../config";
+import { apiFetch } from "../utils/apiFetch";
 
 export default function DashboardHome({ onNavigate }) {
   const [stats, setStats] = useState({
@@ -12,7 +13,7 @@ export default function DashboardHome({ onNavigate }) {
   useEffect(() => {
     // Fetch all leads to compute stats locally
     // In a real large-scale app, you'd want a dedicated /stats endpoint.
-    fetch(`${API}/emailhub/leads`, { credentials: 'include' })
+    apiFetch(`${API}/emailhub/leads`, { credentials: 'include' })
       .then(res => res.json())
       .then(data => {
         if (!Array.isArray(data)) return;
@@ -36,13 +37,11 @@ export default function DashboardHome({ onNavigate }) {
     <div className="flex flex-col p-8 gap-8 min-h-screen text-mist font-sans max-w-7xl mx-auto w-full">
 
       {/* Hero Card */}
-      <div className="bg-gradient-to-r from-midnight-plum to-royal-amethyst p-10 rounded-3xl shadow-2xl relative overflow-hidden border border-overlay/5">
+      <div className="dark bg-midnight-plum p-10 rounded-3xl shadow-2xl relative overflow-hidden border border-overlay/5">
         <div className="relative z-10">
-          <h1 className="text-4xl font-bold text-white mb-2">Welcome Back!</h1>
+          <h1 className="text-4xl font-bold text-mist mb-2">Welcome Back!</h1>
           <p className="text-lilac-mist text-lg">See intent. Say hello.</p>
         </div>
-        {/* Subtle decorative circle */}
-        <div className="absolute -top-20 -right-20 w-64 h-64 bg-overlay/5 rounded-full blur-3xl"></div>
       </div>
 
       {/* Stat Cards */}
@@ -59,7 +58,7 @@ export default function DashboardHome({ onNavigate }) {
           <>
             <button
               onClick={() => onNavigate("analytics")}
-              className="bg-royal-amethyst text-white font-medium px-8 py-3 rounded-xl shadow-lg shadow-royal-amethyst/30 hover:bg-[#7B42BC] hover:-translate-y-0.5 transition-all duration-200">
+              className="bg-royal-amethyst text-on-primary font-medium px-8 py-3 rounded-xl shadow-lg shadow-royal-amethyst/30 hover:bg-royal-amethyst/90 hover:-translate-y-0.5 transition-all duration-200">
               View Analytics
             </button>
             <button

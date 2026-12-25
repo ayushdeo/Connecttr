@@ -1,0 +1,30 @@
+{"reply": "Sounds good. Does Thursday at 2pm work for a quick call?", "label": "meeting"}
+{"reply": "Happy to chat. Here's my calendar link, grab any slot next week.", "label": "meeting"}
+{"reply": "Yes, let's talk. I'm free Monday morning or Wednesday afternoon.", "label": "meeting"}
+{"reply": "Can you do 15 minutes tomorrow? Call me on my mobile.", "label": "meeting"}
+{"reply": "Let's set up a call. My assistant Priya will find a time with you.", "label": "meeting"}
+{"reply": "This is interesting, we've been thinking about exactly this. Tell me more.", "label": "positive"}
+{"reply": "Thanks for reaching out, this looks relevant for our Q2 plans. Send over some examples?", "label": "positive"}
+{"reply": "Love the portfolio. We might have something for you soon.", "label": "positive"}
+{"reply": "Good timing actually. I'll share this with the team and come back to you.", "label": "positive"}
+{"reply": "What do you usually charge for a half-day shoot?", "label": "question"}
+{"reply": "Do you work with companies outside the US?", "label": "question"}
+{"reply": "How long does a typical MVP take with your team, and who owns the code?", "label": "question"}
+{"reply": "Is this a one-off project or do you need a retainer?", "label": "question"}
+{"reply": "We already have an agency we're happy with.", "label": "objection"}
+{"reply": "Honestly the budget for this year is gone, and your rates look high for us.", "label": "objection"}
+{"reply": "We tried outsourcing this before and it went badly, so I'm skeptical.", "label": "objection"}
+{"reply": "Our in-house team handles this, not sure we need outside help.", "label": "objection"}
+{"reply": "Not right now, but check back with me in March after our funding closes.", "label": "later"}
+{"reply": "We're mid-launch. Ping me again in a couple of months.", "label": "later"}
+{"reply": "Can you follow up after the holidays? Too busy to think about it now.", "label": "later"}
+{"reply": "I'm not the right person, but Dana Okafor runs our events. dana@example.com", "label": "referral"}
+{"reply": "You want to talk to our head of product, Luis. Copying him here.", "label": "referral"}
+{"reply": "Marketing handles vendors, try marketing@example.org.", "label": "referral"}
+{"reply": "Please remove me from your mailing list.", "label": "unsubscribe"}
+{"reply": "Unsubscribe.", "label": "unsubscribe"}
+{"reply": "Stop emailing me. I never signed up for this.", "label": "unsubscribe"}
+{"reply": "No thanks.", "label": "not_interested"}
+{"reply": "We're not interested, good luck.", "label": "not_interested"}
+{"reply": "This isn't something we'd ever buy. Please don't follow up.", "label": "not_interested"}
+{"reply": "Pass. Not a fit for us.", "label": "not_interested"}

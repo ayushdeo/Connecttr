@@ -1,0 +1,45 @@
+# Every value can be set with an environment variable, e.g. OUTREACH_DAILY_CAP=50
+spring:
+  application:
+    name: outreach-engine
+  mongodb:
+    # Same database as the Python API (MONGO_URI / MONGO_DB_NAME there)
+    uri: ${MONGO_URI:mongodb://localhost:27017}
+    database: ${MONGO_DB_NAME:kodingbolte_db}
+
+server:
+  port: ${PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+outreach:
+  poll-interval: 30s
+  batch-size: 20
+  lease: 5m
+  max-attempts: 3
+  daily-cap: 30
+  # all mailboxes of one organization together; the Python API reads the same variable
+  org-daily-cap: ${ORG_DAILY_SENDS:200}
+  # gmail = send from mailboxes users connected in Settings (default; any other
+  #         from address is only logged); log = dry run only; postmark = Postmark
+  sender: gmail
+  reply-poll-interval: 5m
+  gmail:
+    token-key: ${MAILBOX_TOKEN_KEY:}
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+  api:
+    url: ${API_INTERNAL_URL:http://localhost:8000}
+    secret: ${API_SECRET:}
+  postmark:
+    token: ${POSTMARK_TOKEN:}
+    message-stream: ${POSTMARK_BROADCAST:}
+    inbound-domain: ${INBOUND_DOMAIN:}

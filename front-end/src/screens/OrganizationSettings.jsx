@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Users, Mail, UserPlus, ShieldAlert, Trash2, Send, RotateCw, X, CheckCircle, AlertCircle } from 'lucide-react';
 import api from '../utils/api'; // Assuming you have an axios wrapper or fetch utility
 import { useAuth } from '../context/AuthContext';
+import OrgControls from './OrgControls';
 
 export default function OrganizationSettings() {
     const { user } = useAuth();
@@ -153,7 +154,7 @@ export default function OrganizationSettings() {
             {/* Header */}
             <div className="mb-8">
                 <h1 className="text-3xl font-bold text-mist mb-2">Organization Settings</h1>
-                <p className="text-soft-violet text-lg">Manage members and invites for your workspace.</p>
+                <p className="text-soft-violet text-lg">Manage members, sending, data and invites for your workspace.</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -201,6 +202,8 @@ export default function OrganizationSettings() {
                             </div>
                         )}
                     </Section>
+
+                    <OrgControls role={user.role} />
                 </div>
 
                 {/* Sidebar Area */}
@@ -244,7 +247,7 @@ export default function OrganizationSettings() {
                             <button
                                 type="submit"
                                 disabled={inviting || !inviteEmail}
-                                className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/80 text-white font-medium py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/80 text-on-primary font-medium py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {inviting ? (
                                     <span className="animate-pulse">Sending...</span>
@@ -264,7 +267,7 @@ export default function OrganizationSettings() {
                             <ShieldAlert size={16} className="text-amber-400" />
                             Role Permissions
                         </h4>
-                        <ul className="space-y-2 list-inside list-disc opacity-80 pl-1">
+                        <ul className="space-y-2 list-inside list-disc pl-1">
                             <li><strong>Members</strong> can run campaigns and view analytics.</li>
                             <li><strong>Admins</strong> can invite peers and manage settings.</li>
                             <li><strong>Owners</strong> govern billing, domains, and transfer ownership.</li>
@@ -300,11 +303,11 @@ const MemberRow = ({ member, currentUser, onRemove, onChangeRole }) => {
         <div className="flex items-center justify-between p-5 hover:bg-overlay/[0.02] transition-colors">
             <div className="flex items-center gap-4">
                 {/* Avatar */}
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-royal-amethyst shrink-0 to-midnight-plum flex items-center justify-center border border-overlay/10 overflow-hidden">
+                <div className="w-10 h-10 rounded-full bg-midnight-plum shrink-0 flex items-center justify-center border border-overlay/10 overflow-hidden">
                     {member.picture ? (
                         <img src={member.picture} alt={member.name} className="w-full h-full object-cover" />
                     ) : (
-                        <span className="text-white font-bold">{member.name?.charAt(0).toUpperCase() || member.email.charAt(0).toUpperCase()}</span>
+                        <span className="text-mist font-bold">{member.name?.charAt(0).toUpperCase() || member.email.charAt(0).toUpperCase()}</span>
                     )}
                 </div>
 
@@ -359,7 +362,7 @@ const InviteRow = ({ invite, onResend, onRevoke }) => {
                 <div>
                     <div className="flex items-center gap-2">
                         <p className="font-medium text-mist">{invite.email}</p>
-                        <span className="text-[10px] bg-royal-amethyst/10 text-royal-amethyst px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
+                        <span className="text-[10px] bg-overlay/10 text-mist px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
                             {invite.role}
                         </span>
                         {isExpired && (

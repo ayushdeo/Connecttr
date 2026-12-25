@@ -1,37 +1,47 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ── Light mode (default) ─────────────────────────────────────────── */
+/* ── Palette ──────────────────────────────────────────────────────────
+   Navy #0B1426 is the ground, cream #F4EDE0 sits on it, coral #FF6B5B is the
+   accent. Dark theme: cream on navy. Light theme: navy on cream, with navy
+   kept for the sidebar, header, hero and footer.
+   Coral fills always carry navy text (6.6:1; white would be 2.8:1). Coral
+   text is fine on navy but only 2.4:1 on cream, so --primary-text deepens it. */
 :root {
-  --bg:         248 247 250;   /* #F8F7FA — app background           */
-  --surface:    255 255 255;   /* #FFFFFF — card / panel surface      */
-  --surface-2:  243 240 247;   /* #F3F0F7 — nested card tint          */
-  --fg:         26  16  39;    /* #1A1027 — primary text              */
-  --muted:      107 94  138;   /* #6B5E8A — secondary / muted text    */
-  --primary:    124 58  237;   /* #7C3AED — vivid violet accent       */
-  --lilac:      196 181 218;   /* #C4B5DA — light lilac               */
-  --overlay:    107 94  138;   /* border-overlay & hover-overlay base */
+  --bg:           244 237 224;   /* cream                              */
+  --surface:      255 251 244;   /* cards                              */
+  --surface-2:    234 225 208;   /* nested tint                        */
+  --fg:           11 20 38;      /* navy                               */
+  --muted:        74 84 112;     /* secondary text, 5.8:1 or better    */
+  --primary:      255 107 91;    /* coral fills                        */
+  --primary-text: 168 52 38;     /* coral as text, rings and borders   */
+  --on-primary:   11 20 38;
+  --lilac:        58 70 104;     /* emphasised secondary text          */
+  --overlay:      11 20 38;
+  --shadow:       11 20 38;
 }
 
-/* ── Dark mode ────────────────────────────────────────────────────── */
 .dark {
-  --bg:         15  10  25;    /* #0F0A19 — ink                       */
-  --surface:    43  34  56;    /* #2B2238 — slate                     */
-  --surface-2:  46  26  71;    /* #2E1A47 — midnight-plum             */
-  --fg:         246 243 248;   /* #F6F3F8 — mist                      */
-  --muted:      163 119 157;   /* #A3779D — soft-violet               */
-  --primary:    102 51  153;   /* #663399 — royal-amethyst            */
-  --lilac:      230 199 230;   /* #E6C7E6 — lilac-mist                */
-  --overlay:    255 255 255;   /* white overlays on dark surfaces     */
+  --bg:           11 20 38;      /* navy                               */
+  --surface:      17 29 54;
+  --surface-2:    24 38 68;
+  --fg:           244 237 224;   /* cream                              */
+  --muted:        185 189 201;
+  --primary:      255 107 91;
+  --primary-text: 255 125 110;
+  --lilac:        230 217 194;
+  --overlay:      244 237 224;
+  --shadow:       3 6 14;
 }
 
 /* ── Base ─────────────────────────────────────────────────────────── */
 @layer base {
   html {
-    @apply antialiased scroll-smooth;
+    @apply antialiased;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
   }
 
   body {
@@ -67,3 +77,27 @@
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
 }
+
+/* Shell's 1.1s welcome: hold, then fade to the app behind it */
+.welcome { animation: welcome-out 0.3s 0.8s ease-in both; }
+@keyframes welcome-out { to { opacity: 0; } }
+
+/* Less motion on request, in the app as well as the site. Spinners stay: they say "still working". */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin), *::before, *::after {
+    animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Status text was picked for dark surfaces; on cream it needs deeper shades. */
+html:not(.dark) :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-amber-500, .text-yellow-300, .text-yellow-400, .text-orange-300, .text-orange-400) { color: #854400; }
+html:not(.dark) :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-emerald-500, .text-green-300, .text-green-400, .text-teal-300) { color: #17603a; }
+html:not(.dark) :is(.text-rose-200, .text-rose-300, .text-rose-400, .text-red-300, .text-red-400, .text-red-500) { color: #a3182f; }
+html:not(.dark) :is(.text-blue-300, .text-blue-400, .text-sky-300, .text-sky-400, .text-cyan-300) { color: #1d4d8f; }
+
+/* Page background before the app starts, and the no-JavaScript message. Here and not
+   inline in index.html: the Content-Security-Policy allows no inline styles. */
+html { background: #f4ede0; }
+html.dark { background: #0b1426; }
+.no-js { font-family: system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.6; color: #f4ede0; }

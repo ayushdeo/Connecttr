@@ -9,14 +9,19 @@ import {
   Users,
   Sun,
   Moon,
+  Send,
+  KanbanSquare,
 } from "lucide-react";
+import Logo from "../Logo";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 
 const navItems = [
   { page: "dashboard", label: "Dashboard",  icon: <LayoutDashboard size={20} /> },
   { page: "campaigns", label: "Campaigns",  icon: <Briefcase size={20} /> },
+  { page: "outreach",  label: "Outreach",   icon: <Send size={20} /> },
   { page: "emailhub",  label: "Email Hub",  icon: <Inbox size={20} /> },
+  { page: "pipeline",  label: "Pipeline",   icon: <KanbanSquare size={20} /> },
   { page: "analytics", label: "Analytics",  icon: <BarChart2 size={20} /> },
   { page: "settings",  label: "Settings",   icon: <Settings size={20} /> },
 ];
@@ -27,15 +32,16 @@ const AppSidebar = ({ activePage, setActivePage }) => {
 
   const navBtn = (isActive) =>
     isActive
-      ? "bg-royal-amethyst text-white shadow-glow-sm scale-[1.02]"
+      ? "bg-royal-amethyst text-on-primary shadow-glow-sm scale-[1.02]"
       : "text-soft-violet hover:bg-overlay/8 hover:text-mist";
 
+  // `dark` keeps the sidebar navy in both themes
   return (
-    <aside className="w-64 flex-shrink-0 flex flex-col z-20 bg-midnight-plum/90 backdrop-blur-md border-r border-overlay/10 shadow-2xl h-screen sticky top-0 theme-surface">
+    <aside className="dark text-mist w-64 flex-shrink-0 flex flex-col z-20 bg-ink border-r border-overlay/10 shadow-2xl h-screen sticky top-0 theme-surface">
 
       {/* Brand */}
       <div className="h-24 flex items-center justify-center border-b border-overlay/10 overflow-hidden">
-        <img src="/clogo.png" alt="Connecttr" className="h-full w-auto object-cover scale-150" />
+        <Logo height={26} label="Connecttr" />
       </div>
 
       {/* Navigation */}
@@ -48,7 +54,7 @@ const AppSidebar = ({ activePage, setActivePage }) => {
               onClick={() => setActivePage(item.page)}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 font-medium text-sm group ${navBtn(isActive)}`}
             >
-              <span className={isActive ? "text-white" : "text-soft-violet group-hover:text-mist transition-colors"}>
+              <span className={isActive ? "text-on-primary" : "text-soft-violet group-hover:text-mist transition-colors"}>
                 {item.icon}
               </span>
               {item.label}
@@ -62,7 +68,7 @@ const AppSidebar = ({ activePage, setActivePage }) => {
             className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 font-medium text-sm group
               ${navBtn(activePage === "settings/organization")}`}
           >
-            <span className={activePage === "settings/organization" ? "text-white" : "text-soft-violet group-hover:text-mist transition-colors"}>
+            <span className={activePage === "settings/organization" ? "text-on-primary" : "text-soft-violet group-hover:text-mist transition-colors"}>
               <Users size={20} />
             </span>
             Organization
@@ -78,8 +84,8 @@ const AppSidebar = ({ activePage, setActivePage }) => {
           className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-soft-violet hover:bg-overlay/8 hover:text-mist transition-all duration-200 text-sm font-medium group"
         >
           {theme === "dark"
-            ? <Sun size={18} className="group-hover:text-yellow-400 transition-colors" />
-            : <Moon size={18} className="group-hover:text-royal-amethyst transition-colors" />
+            ? <Sun size={18} className="group-hover:text-mist transition-colors" />
+            : <Moon size={18} className="group-hover:text-mist transition-colors" />
           }
           {theme === "dark" ? "Light Mode" : "Dark Mode"}
         </button>
@@ -99,7 +105,7 @@ const AppSidebar = ({ activePage, setActivePage }) => {
             <img src={user.picture} alt="Profile" className="w-9 h-9 rounded-full border-2 border-royal-amethyst shadow-glow-sm flex-shrink-0" />
           ) : (
             <div className="w-9 h-9 rounded-full bg-royal-amethyst/20 border-2 border-royal-amethyst flex items-center justify-center flex-shrink-0">
-              <span className="text-royal-amethyst font-bold text-sm">
+              <span className="text-mist font-bold text-sm">
                 {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
               </span>
             </div>

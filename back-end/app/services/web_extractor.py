@@ -6,6 +6,8 @@ import requests
 from bs4 import BeautifulSoup
 import markdownify
 
+from app.core.safe_fetch import BlockedAddress, check_url, safe_get
+
 log = logging.getLogger("nexus")
 
 # -------------------------------------------------------------------------
@@ -86,6 +88,11 @@ def extract_main_text(url: str, timeout: int = 20) -> tuple[str, dict]:
     
     text = ""
     log.debug("[extract] START url=%s", url)
+    try:  # before anything, so internal addresses aren't handed to outside readers either
+        check_url(url)
+    except BlockedAddress as e:
+        log.warning("[extract] refused an address: %s", e)
+        return "", {"error": str(e)}
 
     # -------------------------------------------------------
     # 1. Primary: Jina AI (Markdown & JS handling)
@@ -105,8 +112,8 @@ def extract_main_text(url: str, timeout: int = 20) -> tuple[str, dict]:
         else:
             log.warning("[extract] Jina skipped: ok=%s len=%d", resp.ok, len(resp.text))
     except Exception as e:
-        meta["fallback_reason"] = f"jina_failed: {str(e)}"
-        log.warning("[extract] Jina exception: %s", e)
+        meta["fallback_reason"] = f"jina_failed: {type(e).__name__}"
+        log.warning("[extract] Jina exception: %s", type(e).__name__)
 
     # -------------------------------------------------------
     # 2. Fallbacks
@@ -115,7 +122,7 @@ def extract_main_text(url: str, timeout: int = 20) -> tuple[str, dict]:
         meta["method"] = "fallback"
         log.debug("[extract] falling back to direct fetch")
         try:
-            resp = requests.get(url, headers=UA, timeout=timeout, allow_redirects=True)
+            resp = safe_get(url, headers=UA, timeout=timeout)
             meta["status_code"] = resp.status_code
             html = resp.text
             is_js_shell = _detect_js_shell(html)
@@ -133,7 +140,7 @@ def extract_main_text(url: str, timeout: int = 20) -> tuple[str, dict]:
                 if TOKEN:
                     meta["method"] = "scrapedo"
                     target = urllib.parse.quote(url, safe="")
-                    api_url = f"http://api.scrape.do/?token={TOKEN}&url={target}&render=true"
+                    api_url = f"https://api.scrape.do/?token={TOKEN}&url={target}&render=true"
                     r2 = requests.get(api_url, timeout=40)
                     meta["status_code"] = r2.status_code
                     log.debug("[extract] scrape.do status=%d bytes=%d", r2.status_code, len(r2.content))
@@ -149,9 +156,11 @@ def extract_main_text(url: str, timeout: int = 20) -> tuple[str, dict]:
                     log.error("[extract] SCRAPEDO_TOKEN missing from environment")
 
         except Exception as e:
-            log.error("[extract] fallback exception: %s", e, exc_info=True)
+            # the exception text can hold the scrape.do address, token included
+            log.error("[extract] fallback exception: %s", type(e).__name__)
             if not text:
-                return f"Extraction Error: {str(e)}", {"error": str(e)}
+                # B10: never hand an error message to the LLM as if it were page text
+                return "", {"error": type(e).__name__}
 
     # -------------------------------------------------------
     # 5. Final Polish & Truncate

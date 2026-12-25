@@ -1,0 +1,67 @@
+# Production on one box (Lightsail, any VM with Docker). See docs/13-aws-deployment.md.
+#   cd /opt/connecttr && docker compose -f docker-compose.prod.yml up -d
+# Secrets live in /opt/connecttr/.env (from deploy/.env.prod.example), never in git.
+name: connecttr
+
+services:
+  web:
+    image: ${IMAGE_PREFIX:-ghcr.io/ayushdeo/connecttr}-web:${TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+    mem_limit: 128m
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+
+  api:
+    image: ${IMAGE_PREFIX:-ghcr.io/ayushdeo/connecttr}-api:${TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENV: prod
+    expose: ["8000"]
+    mem_limit: 600m
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  engine:
+    image: ${IMAGE_PREFIX:-ghcr.io/ayushdeo/connecttr}-engine:${TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:+UseSerialGC
+    expose: ["8081"]
+    depends_on: [api]
+    mem_limit: 640m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  # Optional: MongoDB on the box instead of Atlas. `docker compose --profile localdb up -d`
+  # and set MONGO_URI=mongodb://mongo:27017 in .env. backup.sh covers it too.
+  mongo:
+    profiles: ["localdb"]
+    image: mongo:7
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    volumes:
+      - mongo-data:/data/db
+    mem_limit: 512m
+
+volumes:
+  caddy-data:
+  caddy-config:
+  mongo-data:

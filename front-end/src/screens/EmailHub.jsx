@@ -13,15 +13,17 @@ import {
   MoreHorizontal,
   MailOpen,
   MousePointer2,
-  AlertCircle
+  AlertCircle,
+  RefreshCw
 } from "lucide-react";
+import { apiFetch } from "../utils/apiFetch";
+import { useAuth } from "../context/AuthContext";
+import { prefersReducedMotion } from "../lib/motion";
 
-// Verified Senders
-const VERIFIED_SENDERS = [
-  { label: "Ayush Deo", email: "ayush@connecttr.com" },
-  { label: "Connecttr Team", email: "info@connecttr.com" },
-  { label: "Serafim P.", email: "serafim@connecttr.com" }
-];
+const CATEGORY_LABEL = {
+  meeting: "wants to meet", positive: "is interested", question: "asked a question", objection: "raised an objection",
+  later: "said later", referral: "pointed to someone else", not_interested: "is not interested", unsubscribe: "unsubscribed",
+};
 
 // Helper: Parse Message Content
 const parseMessageContent = (text) => {
@@ -66,12 +68,12 @@ const MessageCard = ({ message, isLatest, senderName }) => {
         {/* Avatar & Sender Info (Outside bubble for clean look) */}
         <div className={`flex items-end gap-3 mb-2 ${isOutbound ? "flex-row-reverse" : "flex-row"}`}>
           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shadow-lg
-            ${isOutbound ? "bg-royal-amethyst text-white" : "bg-slate border border-overlay/10 text-soft-violet"}`}>
+            ${isOutbound ? "bg-royal-amethyst text-on-primary" : "bg-slate border border-overlay/10 text-soft-violet"}`}>
             {isOutbound ? "You" : senderName.charAt(0)}
           </div>
           <div className={`flex flex-col text-xs ${isOutbound ? "items-end" : "items-start"}`}>
             <span className="font-bold text-mist">{isOutbound ? "You" : senderName}</span>
-            <span className="text-soft-violet/60">
+            <span className="text-soft-violet">
               {new Date(message.created_at * 1000).toLocaleString(undefined, {
                 weekday: 'short', hour: 'numeric', minute: 'numeric'
               })}
@@ -82,7 +84,7 @@ const MessageCard = ({ message, isLatest, senderName }) => {
         {/* Bubble */}
         <div className={`rounded-2xl p-5 shadow-xl border backdrop-blur-sm relative overflow-hidden
           ${isOutbound
-            ? 'bg-gradient-to-br from-royal-amethyst/20 to-midnight-plum/80 border-royal-amethyst/30 text-mist rounded-tr-sm'
+            ? 'bg-royal-amethyst/15 border-royal-amethyst/30 text-mist rounded-tr-sm'
             : 'bg-slate/60 border-overlay/5 text-mist rounded-tl-sm'
           }
         `}>
@@ -103,13 +105,13 @@ const MessageCard = ({ message, isLatest, senderName }) => {
               {!expanded ? (
                 <button
                   onClick={() => setExpanded(true)}
-                  className="flex items-center gap-2 text-xs text-soft-violet/50 hover:text-soft-violet transition-colors"
+                  className="flex items-center gap-2 text-xs text-soft-violet hover:text-soft-violet transition-colors"
                 >
                   <MoreHorizontal size={14} /> Show quoted message
                 </button>
               ) : (
                 <div className="animate-in fade-in slide-in-from-top-2 duration-300">
-                  <div className="pl-3 border-l-2 border-overlay/10 text-xs text-soft-violet/60 whitespace-pre-wrap font-mono leading-tight">
+                  <div className="pl-3 border-l-2 border-overlay/10 text-xs text-soft-violet whitespace-pre-wrap font-mono leading-tight">
                     {quoted}
                   </div>
                   <button
@@ -129,7 +131,7 @@ const MessageCard = ({ message, isLatest, senderName }) => {
         {message.events && message.events.length > 0 && (
           <div className={`mt-3 flex flex-wrap gap-2 ${isOutbound ? "justify-end" : "justify-start"}`}>
             {message.events.map((ev, i) => (
-              <div key={i} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-overlay/5 border border-overlay/5 text-[10px] text-soft-violet/80 shadow-sm">
+              <div key={i} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-overlay/5 border border-overlay/5 text-[10px] text-soft-violet shadow-sm">
                 {ev.RecordType === "Open" && <MailOpen size={10} className="text-amber-400" />}
                 {ev.RecordType === "Click" && <MousePointer2 size={10} className="text-emerald-400" />}
                 {ev.RecordType === "Delivery" && <div className="w-1.5 h-1.5 rounded-full bg-slate-500" />}
@@ -150,21 +152,55 @@ const MessageCard = ({ message, isLatest, senderName }) => {
 };
 
 
-const EmailHub = () => {
+const EmailHub = ({ onNavigate }) => {
   // --- STATE ---
+  // Sender identities come from Settings -> Outreach (F7)
+  const [senders, setSenders] = useState([]);
+  const [openReplies, setOpenReplies] = useState([]);
+  const [pendingReply, setPendingReply] = useState(null); // inbound message this composer answers
+  const [rewriting, setRewriting] = useState(false);
   const [leads, setLeads] = useState([]);
   const [loadingLeads, setLoadingLeads] = useState(true);
   const [filter, setFilter] = useState("Has Email");
   const [search, setSearch] = useState("");
 
   const [selectedLead, setSelectedLead] = useState(null);
+  const { user } = useAuth();
+  const isAdmin = ["owner", "admin"].includes((user?.user || user)?.role);
+  const [privacyMsg, setPrivacyMsg] = useState("");
+
+  // Privacy requests from a prospect: export everything held about them, or erase it
+  const exportLead = async () => {
+    setPrivacyMsg("");
+    const r = await apiFetch(`${API}/privacy/leads/${selectedLead.id}/export`);
+    if (!r.ok) { setPrivacyMsg("Export failed. Try again."); return; }
+    const blob = new Blob([JSON.stringify(await r.json(), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `connecttr-${(selectedLead.email || selectedLead.id).replace(/[^a-z0-9.@-]/gi, "_")}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setPrivacyMsg("Export downloaded.");
+  };
+
+  const eraseLead = async () => {
+    const ok = window.confirm(
+      `Delete ${selectedLead.name || "this person"} and everything linked to them (emails, replies, scheduled messages, meetings, events)?\n\n` +
+      "Their email address stays on your do-not-contact list so they aren't found and emailed again. This can't be undone.");
+    if (!ok) return;
+    const r = await apiFetch(`${API}/privacy/leads/${selectedLead.id}`, { method: "DELETE" });
+    if (!r.ok) { setPrivacyMsg("Delete failed. Try again."); return; }
+    setLeads(ls => ls.filter(l => l.id !== selectedLead.id));
+    setSelectedLead(null);
+    setPrivacyMsg("Deleted. Their address is on the do-not-contact list.");
+  };
   const [thread, setThread] = useState([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const threadEndRef = useRef(null);
 
   // Composer State
   const [composer, setComposer] = useState({
-    from_email: VERIFIED_SENDERS[0].email,
+    from_email: "",
     to_email: "",
     subject: "",
     body: ""
@@ -180,18 +216,34 @@ const EmailHub = () => {
 
   useEffect(() => {
     loadLeads();
+    loadReplies();
+    apiFetch(`${API}/outreach/settings`, { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        const list = d?.senders || [];
+        setSenders(list);
+        if (list[0]) setComposer(prev => ({ ...prev, from_email: prev.from_email || list[0].email }));
+      })
+      .catch(() => {});
   }, []);
+
+  const loadReplies = async () => {
+    try {
+      const r = await apiFetch(`${API}/emailhub/replies`, { credentials: 'include' });
+      if (r.ok) setOpenReplies(await r.json());
+    } catch (e) { /* the inbox still works without it */ }
+  };
 
   useEffect(() => {
     if (threadEndRef.current) {
-      threadEndRef.current.scrollIntoView({ behavior: "smooth" });
+      threadEndRef.current.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
     }
   }, [thread, selectedLead]);
 
   const loadLeads = async () => {
     setLoadingLeads(true);
     try {
-      const r = await fetch(`${API}/emailhub/leads`, { credentials: 'include' });
+      const r = await apiFetch(`${API}/emailhub/leads`, { credentials: 'include' });
       const data = await r.json();
       const loadedLeads = Array.isArray(data) ? data : [];
       setLeads(loadedLeads);
@@ -222,19 +274,26 @@ const EmailHub = () => {
     const fetchThread = async () => {
       setLoadingThread(true);
       try {
-        const r = await fetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
+        const r = await apiFetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
         const data = await r.json();
         setThread(data.messages || []);
 
         // Pre-fill composer for REPLY
         const lastMsg = data.messages?.[data.messages.length - 1];
-        const replySubject = lastMsg ? (lastMsg.subject.startsWith("Re:") ? lastMsg.subject : `Re: ${lastMsg.subject}`) : "Connecttr Outreach";
+        const lastSubject = lastMsg?.subject || "";
+        const replySubject = lastMsg ? (lastSubject.startsWith("Re:") ? lastSubject : `Re: ${lastSubject}`) : "";
+
+        // An unanswered reply with an AI draft: offer the draft for approval (Phase 4)
+        const unanswered = [...(data.messages || [])].reverse()
+          .find(m => m.direction === "inbound" && !m.answered_at);
+        setPendingReply(unanswered || null);
+        const draft = unanswered?.reply_draft;
 
         setComposer(prev => ({
           ...prev,
           to_email: selectedLead.email,
-          subject: replySubject,
-          body: ""
+          subject: draft?.subject || replySubject,
+          body: draft?.body || ""
         }));
         setAiDrafts(null);
       } catch (e) {
@@ -259,11 +318,29 @@ const EmailHub = () => {
 
   // --- ACTIONS ---
 
+  const rewriteReply = async () => {
+    if (!pendingReply) return;
+    setRewriting(true);
+    try {
+      const r = await apiFetch(`${API}/emailhub/messages/${pendingReply.id}/reply-draft`, {
+        method: "POST", credentials: 'include'
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || "Could not write a reply");
+      setPendingReply(prev => ({ ...prev, reply_draft: d.reply_draft }));
+      setComposer(prev => ({ ...prev, subject: d.reply_draft.subject, body: d.reply_draft.body }));
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setRewriting(false);
+    }
+  };
+
   const handleGenerateAI = async () => {
     if (!selectedLead) return alert("Select a lead to generate AI drafts contextually.");
     setGenerating(true);
     try {
-      const r = await fetch(`${API}/emailhub/templates`, {
+      const r = await apiFetch(`${API}/emailhub/templates`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',
@@ -306,7 +383,9 @@ const EmailHub = () => {
     try {
       const payload = {
         lead_id: selectedLead?.id || "",
-        campaign_id: "default",
+        // F6: a campaign lead's email belongs to its campaign (threading, analytics)
+        campaign_id: selectedLead?.campaign_id || "default",
+        reply_to_message_id: pendingReply?.id || null,
         from_email: composer.from_email,
         to_email: composer.to_email,
         choice: "manual",
@@ -316,15 +395,19 @@ const EmailHub = () => {
         }
       };
 
-      const r = await fetch(`${API}/emailhub/send`, {
+      const r = await apiFetch(`${API}/emailhub/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',
         body: JSON.stringify(payload)
       });
 
-      if (!r.ok) throw new Error("Send failed");
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.detail || "Send failed");
+      }
       await r.json();
+      if (pendingReply) { setPendingReply(null); loadReplies(); }
 
       if (!selectedLead) {
         loadLeads();
@@ -333,7 +416,7 @@ const EmailHub = () => {
       } else {
         setComposer(prev => ({ ...prev, body: "" }));
         // Background refresh
-        const rThread = await fetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
+        const rThread = await apiFetch(`${API}/emailhub/threads/${selectedLead.id}`, { credentials: 'include' });
         const dThread = await rThread.json();
         setThread(dThread.messages || []);
       }
@@ -348,8 +431,9 @@ const EmailHub = () => {
   const startNewEmail = () => {
     setSelectedLead(null);
     setThread([]);
+    setPendingReply(null);
     setComposer({
-      from_email: VERIFIED_SENDERS[0].email,
+      from_email: senders[0]?.email || "",
       to_email: "",
       subject: "",
       body: ""
@@ -361,7 +445,7 @@ const EmailHub = () => {
     if (search && !l.name?.toLowerCase().includes(search.toLowerCase()) && !l.email?.toLowerCase().includes(search.toLowerCase())) return false;
     if (filter === "Has Email") return !!l.email && l.status !== "Needs Email";
     if (filter === "No Email") return !l.email || l.status === "Needs Email";
-    if (filter === "Replied") return l.status === "Responded";
+    if (filter === "Needs reply") return openReplies.some(m => m.lead_id === l.id);
     return true; // "All"
   });
 
@@ -375,13 +459,13 @@ const EmailHub = () => {
             <h2 className="font-bold text-mist flex items-center gap-2">
               <Inbox size={18} className="text-royal-amethyst" /> Inbox
             </h2>
-            <button onClick={startNewEmail} className="p-2 bg-royal-amethyst hover:bg-royal-amethyst/80 rounded-lg text-white transition-all shadow-lg shadow-royal-amethyst/20">
+            <button onClick={startNewEmail} className="p-2 bg-royal-amethyst hover:bg-royal-amethyst/80 rounded-lg text-on-primary transition-all shadow-lg shadow-royal-amethyst/20">
               <Plus size={18} />
             </button>
           </div>
 
           <div className="relative group">
-            <Search className="absolute left-3 top-2.5 text-soft-violet/50 group-focus-within:text-royal-amethyst transition-colors" size={14} />
+            <Search className="absolute left-3 top-2.5 text-soft-violet group-focus-within:text-royal-amethyst transition-colors" size={14} />
             <input
               className="w-full bg-midnight-plum/50 border border-overlay/5 rounded-lg pl-9 pr-3 py-2 text-sm text-mist focus:outline-none focus:border-royal-amethyst/50 transition-all placeholder:text-mist/20"
               placeholder="Search leads..."
@@ -391,13 +475,13 @@ const EmailHub = () => {
           </div>
 
           <div className="flex gap-1 p-1 bg-midnight-plum/30 rounded-lg border border-overlay/5">
-            {["Has Email", "All", "Replied", "No Email"].map(f => (
+            {["Has Email", "Needs reply", "All", "No Email"].map(f => (
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`flex-1 text-[10px] py-1.5 rounded-md transition-all font-medium ${filter === f ? "bg-royal-amethyst text-white shadow" : "text-soft-violet hover:text-mist hover:bg-overlay/5"}`}
+                className={`flex-1 text-[10px] py-1.5 rounded-md transition-all font-medium ${filter === f ? "bg-royal-amethyst text-on-primary shadow" : "text-soft-violet hover:text-mist hover:bg-overlay/5"}`}
               >
-                {f}
+                {f}{f === "Needs reply" && openReplies.length > 0 ? ` (${new Set(openReplies.map(m => m.lead_id)).size})` : ""}
               </button>
             ))}
           </div>
@@ -407,7 +491,7 @@ const EmailHub = () => {
           {loadingLeads ? (
             <div className="p-8 text-center text-soft-violet"><Loader2 className="animate-spin mx-auto mb-2 text-royal-amethyst" />Loading...</div>
           ) : filteredLeads.length === 0 ? (
-            <div className="p-8 text-center text-mist/30 italic text-sm">No conversations found</div>
+            <div className="p-8 text-center text-soft-violet italic text-sm">No conversations found</div>
           ) : (
             filteredLeads.map(lead => (
               <div
@@ -418,10 +502,10 @@ const EmailHub = () => {
                 `}
               >
                 <div className="flex justify-between mb-1">
-                  <span className={`font-semibold text-sm truncate ${selectedLead?.id === lead.id ? "text-white" : "text-mist"}`}>
+                  <span className={`font-semibold text-sm truncate ${selectedLead?.id === lead.id ? "text-mist" : "text-mist"}`}>
                     {lead.name || "Unknown"}
                   </span>
-                  <span className="text-[10px] text-soft-violet/70">
+                  <span className="text-[10px] text-soft-violet">
                     {new Date(lead.created_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </span>
                 </div>
@@ -447,6 +531,7 @@ const EmailHub = () => {
 
       {/* COLUMN 2: THREAD VIEW */}
       <div className="theme-surface flex-1 flex flex-col bg-midnight-plum/40 relative">
+        <p role="status" className={privacyMsg ? "text-xs text-mist bg-overlay/5 px-6 py-2" : "sr-only"}>{privacyMsg}</p>
         {selectedLead ? (
           <>
             {/* Thread Header */}
@@ -462,11 +547,21 @@ const EmailHub = () => {
                   <span className="flex items-center gap-1.5"><User size={10} /> {selectedLead.role}</span>
                 </div>
               </div>
+              {isAdmin && (
+                <div className="flex items-center gap-1 ml-auto mr-5">
+                  <button type="button" onClick={exportLead} className="text-xs px-2 py-1 rounded-md text-soft-violet hover:text-mist hover:bg-overlay/5">
+                    Export data
+                  </button>
+                  <button type="button" onClick={eraseLead} className="text-xs px-2 py-1 rounded-md text-soft-violet hover:text-rose-600 dark:hover:text-rose-300 hover:bg-overlay/5">
+                    Delete person
+                  </button>
+                </div>
+              )}
               <div className="text-right">
-                <div className="text-xl font-bold bg-gradient-to-br from-royal-amethyst to-soft-violet bg-clip-text text-transparent">
+                <div className="text-xl font-bold text-mist">
                   {Math.round(selectedLead.score || 0)}
                 </div>
-                <span className="text-[9px] text-soft-violet/50 uppercase tracking-widest font-semibold">Intent Score</span>
+                <span className="text-[9px] text-soft-violet uppercase tracking-widest font-semibold">Intent Score</span>
               </div>
             </div>
 
@@ -497,8 +592,8 @@ const EmailHub = () => {
             <div className="w-24 h-24 rounded-full bg-overlay/5 flex items-center justify-center mb-6 animate-pulse">
               <Inbox size={48} className="opacity-50" />
             </div>
-            <p className="text-lg font-medium text-mist/50">Select a conversation</p>
-            <p className="text-sm mt-2">or press "+" to compose a new email</p>
+            <p className="text-lg font-medium text-soft-violet">Select a conversation</p>
+            <p className="text-sm mt-2 text-soft-violet">or press "+" to compose a new email</p>
           </div>
         )}
       </div>
@@ -525,8 +620,9 @@ const EmailHub = () => {
                   value={composer.from_email}
                   onChange={e => setComposer({ ...composer, from_email: e.target.value })}
                 >
-                  {VERIFIED_SENDERS.map(s => (
-                    <option key={s.email} value={s.email}>{s.label} &lt;{s.email}&gt;</option>
+                  {senders.length === 0 && <option value="">Add a sender in Settings → Outreach</option>}
+                  {senders.map(s => (
+                    <option key={s.email} value={s.email}>{s.name ? `${s.name} <${s.email}>` : s.email}</option>
                   ))}
                 </select>
                 <div className="absolute right-3 top-3 text-soft-violet pointer-events-none">
@@ -563,8 +659,31 @@ const EmailHub = () => {
               />
             </div>
 
+            {/* AI ANSWER TO A REPLY (Phase 4) */}
+            {pendingReply && (
+              <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-mist">
+                    {selectedLead?.name?.split(" ")[0] || "They"} {CATEGORY_LABEL[pendingReply.classification?.category] || "replied"}.
+                    {pendingReply.reply_draft ? " AI drafted the answer below; check it, then send." : " No draft yet."}
+                  </span>
+                  <button type="button" onClick={rewriteReply} disabled={rewriting}
+                    className="flex items-center gap-1 text-royal-amethyst font-semibold hover:underline whitespace-nowrap">
+                    {rewriting ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                    {pendingReply.reply_draft ? "Rewrite" : "Draft answer"}
+                  </button>
+                </div>
+                {pendingReply.reply_draft?.follow_up_date && (
+                  <div className="text-soft-violet">Follow-up reminder set for {pendingReply.reply_draft.follow_up_date}.</div>
+                )}
+                {pendingReply.reply_draft?.referral_email && (
+                  <div className="text-soft-violet">Added {pendingReply.reply_draft.referral_name || pendingReply.reply_draft.referral_email} as a new lead.</div>
+                )}
+              </div>
+            )}
+
             {/* AI GENERATOR */}
-            {selectedLead && (
+            {selectedLead && !pendingReply && (
               <div className="py-2">
                 {!aiDrafts ? (
                   <button
@@ -583,7 +702,7 @@ const EmailHub = () => {
                         key={k}
                         type="button"
                         onClick={() => setSelectedDraft(k)}
-                        className={`flex-1 py-1.5 text-xs rounded-md border font-medium transition-all ${selectedDraft === k ? "bg-royal-amethyst border-royal-amethyst text-white shadow" : "border-transparent text-slate-400 hover:text-mist hover:bg-overlay/5"}`}
+                        className={`flex-1 py-1.5 text-xs rounded-md border font-medium transition-all ${selectedDraft === k ? "bg-royal-amethyst border-royal-amethyst text-on-primary shadow" : "border-transparent text-slate-400 hover:text-mist hover:bg-overlay/5"}`}
                       >
                         Draft {k}
                       </button>
@@ -609,7 +728,7 @@ const EmailHub = () => {
               <button
                 type="submit"
                 disabled={sending || !composer.to_email || !composer.body}
-                className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-royal-amethyst to-purple-600 hover:from-purple-600 hover:to-royal-amethyst text-white py-3 rounded-xl font-bold transition-all shadow-lg shadow-royal-amethyst/30 hover:shadow-royal-amethyst/50 disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-0.5 active:translate-y-0"
+                className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/90 text-on-primary py-3 rounded-xl font-bold transition-all shadow-lg shadow-royal-amethyst/30 hover:shadow-royal-amethyst/50 disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-0.5 active:translate-y-0"
               >
                 {sending ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
                 {selectedLead ? "Send Reply" : "Send Email"}

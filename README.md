@@ -12,6 +12,8 @@
 
 # Connecttr
 
+> **Status (Dec 2026): under revamp.** The current, code-accurate documentation, issues audit and roadmap live in [`docs/`](docs/README.md). Parts of this README describe intended behaviour, not what runs today. In particular, the LLM is no longer Perplexity.
+
 > A **full-stack, multi-tenant SaaS** that automates the entire B2B outbound-sales loop — from finding companies that actually need a product, to enriching contacts, scoring buying intent, sending personalized email, and **learning from every reply** to re-tune itself.
 
 B2B outbound is manually expensive: finding the right companies, getting contact info, writing personalized emails, and knowing when to follow up. Connecttr closes that loop end-to-end for each client organization, from signal detection all the way to engagement analytics.

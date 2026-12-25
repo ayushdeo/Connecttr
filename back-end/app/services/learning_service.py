@@ -63,6 +63,7 @@ def run_reinforcement_tuner(org_id: str):
     
     new_w_llm = old_w_llm
     new_w_rule = old_w_rule
+    delta = 0.0  # B4: stays 0 when the error is within the threshold
 
     if abs(error) > THRESHOLD:
         def clamp(val, min_val, max_val):

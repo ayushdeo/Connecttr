@@ -5,7 +5,6 @@ import {
     Users,
     Bell,
     Moon,
-    ShieldCheck,
     HelpCircle,
     Info,
     ChevronRight,
@@ -13,6 +12,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import OutreachSettings from './OutreachSettings';
+import SignedInDevices from './SignedInDevices';
 
 export default function SettingsPanel({ onNavigate }) {
     const { user, logout } = useAuth();
@@ -63,6 +64,15 @@ export default function SettingsPanel({ onNavigate }) {
                     />
                 </SettingsSection>
 
+                <SettingsSection title="Security">
+                    <SignedInDevices />
+                </SettingsSection>
+
+                {/* Outreach: senders, postal address, booking link, do-not-contact */}
+                <SettingsSection title="Outreach">
+                    <OutreachSettings />
+                </SettingsSection>
+
                 {/* Preferences */}
                 <SettingsSection title="Preferences">
                     <SettingsRow
@@ -79,13 +89,8 @@ export default function SettingsPanel({ onNavigate }) {
                     />
                 </SettingsSection>
 
-                {/* Privacy & Support */}
-                <SettingsSection title="Privacy & Support">
-                    <SettingsRow
-                        icon={<ShieldCheck size={20} />}
-                        label="Privacy & Security"
-                        subLabel="Password, 2FA, and API Keys"
-                    />
+                {/* Support */}
+                <SettingsSection title="Support">
                     <SettingsRow
                         icon={<HelpCircle size={20} />}
                         label="Help & Support"
@@ -94,12 +99,12 @@ export default function SettingsPanel({ onNavigate }) {
                 </SettingsSection>
 
                 {/* Footer Info */}
-                <div className="pt-8 text-center text-xs text-soft-violet opacity-60">
+                <div className="pt-8 text-center text-xs text-soft-violet">
                     <div className="flex items-center justify-center gap-2 mb-2">
                         <Info size={14} />
                         <span>Connecttr V1.2.0 (Stable)</span>
                     </div>
-                    <p>Made with 💜 by the Connecttr Team in Los Angeles, CA</p>
+                    <p>Made with 🧡 by the Connecttr Team in Los Angeles, CA</p>
                 </div>
 
             </div>
@@ -137,7 +142,7 @@ const SettingsRow = ({ icon, label, subLabel, badge, danger, onClick }) => (
 
         <div className="flex items-center gap-3">
             {badge && (
-                <span className="text-[10px] uppercase font-bold text-royal-amethyst bg-royal-amethyst/10 px-2 py-1 rounded-full">{badge}</span>
+                <span className="text-[10px] uppercase font-bold text-mist bg-overlay/10 px-2 py-1 rounded-full">{badge}</span>
             )}
             <ChevronRight size={16} className="text-overlay/20 group-hover:text-overlay/50 transition-colors" />
         </div>

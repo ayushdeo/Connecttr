@@ -1,31 +1,25 @@
+# Handlers are plain `def` (not async) so blocking PyMongo calls run in the
+# threadpool instead of stalling the event loop (B16).
+import os
 from fastapi import APIRouter, HTTPException, Depends
-from bson import ObjectId
-from typing import Dict, Any, List
+from typing import Dict, Any
 from datetime import datetime
 
 from app.db import get_leads_collection, get_database
 from app.core.deps import get_current_user_with_org
+from app.core.tenancy import get_lead_or_404, find_campaign, doc_filter, to_jsonable
+from app.api.pipeline import verify_api_key
 from app.services.intent_service import calculate_composite_score
+from app.services.model_registry import ModelRegistry
 
 router = APIRouter(prefix="/intent", tags=["intent-analytics"])
 
 @router.get("/score/{lead_id}")
-async def get_intent_score(lead_id: str, current_user=Depends(get_current_user_with_org)):
+def get_intent_score(lead_id: str, current_user=Depends(get_current_user_with_org)):
     """
     Returns the full score breakdown (Rule vs AI vs Engagement).
     """
-    leads_col = get_leads_collection()
-    lead = leads_col.find_one({"_id": ObjectId(lead_id)})
-    if not lead:
-        # Fallback to string ID if not ObjectId
-        lead = leads_col.find_one({"id": lead_id})
-    
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    
-    # SAAS SAFETY
-    if lead.get("org_id") != current_user.org_id:
-        raise HTTPException(status_code=403, detail="Forbidden")
+    lead = get_lead_or_404(lead_id, current_user.org_id)
 
     return {
         "rule_score": lead.get("rule_score", 0),
@@ -36,20 +30,11 @@ async def get_intent_score(lead_id: str, current_user=Depends(get_current_user_w
     }
 
 @router.get("/explain/{lead_id}")
-async def explain_intent(lead_id: str, current_user=Depends(get_current_user_with_org)):
+def explain_intent(lead_id: str, current_user=Depends(get_current_user_with_org)):
     """
     Returns the ai_reasoning and matched lead_signals.
     """
-    leads_col = get_leads_collection()
-    lead = leads_col.find_one({"_id": ObjectId(lead_id)})
-    if not lead:
-        lead = leads_col.find_one({"id": lead_id})
-    
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    
-    if lead.get("org_id") != current_user.org_id:
-        raise HTTPException(status_code=403, detail="Forbidden")
+    lead = get_lead_or_404(lead_id, current_user.org_id)
 
     return {
         "ai_reasoning": lead.get("ai_reasoning", "No LLM reasoning available."),
@@ -58,25 +43,29 @@ async def explain_intent(lead_id: str, current_user=Depends(get_current_user_wit
         "kind": lead.get("kind", "unknown")
     }
 
-@router.post("/webhooks/engagement")
-async def engagement_webhook(data: Dict[str, Any]):
+@router.post("/webhooks/engagement", dependencies=[Depends(verify_api_key)])
+def engagement_webhook(data: Dict[str, Any]):
     """
-    Unified engagement updates (Postmark, LinkedIn, CRM).
+    Unified engagement updates (Postmark, LinkedIn, CRM). Internal: needs X-API-KEY (S3).
+    Body: {"org_id", "lead_id" or "email", "event": "open"|"click"|"reply"}.
     Triggers multiplier, score recalculation, and intent history write.
     """
-    # 1. Identify Lead (by email or ID)
     leads_col = get_leads_collection()
+    org_id_in = data.get("org_id")
     email = data.get("email")
     lead_id = data.get("lead_id")
-    
-    filter_q = {}
-    if lead_id: filter_q["_id"] = ObjectId(lead_id)
-    elif email: filter_q["email"] = email
-    else: raise HTTPException(400, "Missing lead identifier")
-    
-    lead = leads_col.find_one(filter_q)
-    if not lead:
-        raise HTTPException(404, "Lead not found")
+    if not org_id_in:
+        raise HTTPException(400, "Missing org_id")
+
+    if lead_id:
+        lead = get_lead_or_404(lead_id, org_id_in)
+    elif email:
+        lead = leads_col.find_one({"email": email, "org_id": org_id_in})
+        if not lead:
+            raise HTTPException(404, "Lead not found")
+    else:
+        raise HTTPException(400, "Missing lead identifier")
+    filter_q = doc_filter(lead)
     
     # 2. Update Engagement History
     # This is a sample logic - ideally track in a nested object or separate collection
@@ -99,11 +88,11 @@ async def engagement_webhook(data: Dict[str, Any]):
     r_score = lead.get("rule_score", 0)
     l_score = lead.get("llm_score", 0)
     
-    new_final_score = calculate_composite_score(r_score, l_score, updated_eng)
+    org_id = lead["org_id"]
+    new_final_score = calculate_composite_score(r_score, l_score, updated_eng, org_id)
     
     # 4. Phase 2: Behavioral Updates
     db = get_database()
-    org_id = lead.get("org_id", "default")
     campaign_id = lead.get("campaign_id", "default")
     variant = lead.get("sent_variant") # A | B | C - should be stored during send
     
@@ -145,12 +134,16 @@ async def engagement_webhook(data: Dict[str, Any]):
                     upsert=True
                 )
 
+    # B1: update_q was never defined
+    update_q = {"$set": {"final_score": new_final_score, "last_engagement_at": datetime.utcnow()}}
+    if inc_fields:
+        update_q["$inc"] = inc_fields
     leads_col.update_one(filter_q, update_q)
     
     return {"ok": True, "new_score": new_final_score}
 
 @router.get("/orgs/behavioral-metrics")
-async def get_behavioral_metrics(current_user=Depends(get_current_user_with_org)):
+def get_behavioral_metrics(current_user=Depends(get_current_user_with_org)):
     """
     Dashboard for Phase 2 & 3 metrics.
     """
@@ -171,11 +164,11 @@ async def get_behavioral_metrics(current_user=Depends(get_current_user_with_org)
     # Top Signals
     signals = list(db["signal_weights"].find({"org_id": org_id}).sort("weight_boost", -1).limit(5))
 
-    return {
+    return to_jsonable({  # B3: raw Mongo docs aren't JSON-serializable
         "top_variants": templates,
         "best_hour": best_hour,
         "signal_boosts": signals
-    }
+    })
 
 # --- PHASE 3 ENDPOINTS ---
 
@@ -183,29 +176,28 @@ from app.services.campaign_health import check_campaign_health
 from app.services.scheduler_service import get_schedule_suggestion
 
 @router.get("/orgs/optimization-metrics")
-async def get_optimization_metrics(current_user=Depends(get_current_user_with_org)):
+def get_optimization_metrics(current_user=Depends(get_current_user_with_org)):
     """
     Phase 3: Learning updates and conversion lift.
     """
     db = get_database()
     updates = list(db["learning_updates"].find({"org_id": current_user.org_id}).sort("timestamp", -1).limit(10))
-    
-    config = db["engine_config"].find_one({"org_id": current_user.org_id}) or {}
-    
-    return {
+    # B6: weights live in model_registry (where scoring reads them), not engine_config
+    weights = ModelRegistry(db).get_weights(current_user.org_id)
+
+    return to_jsonable({
         "recent_learning_events": updates,
-        "current_weights": {
-            "W_LLM": config.get("W_LLM", 0.5),
-            "W_RULE": config.get("W_RULE", 0.3)
-        }
-    }
+        "current_weights": {"W_LLM": weights.get("W_LLM", 0.5), "W_RULE": weights.get("W_RULE", 0.3)},
+    })
 
 @router.get("/campaigns/{campaign_id}/health")
-async def get_campaign_health_status(campaign_id: str, current_user=Depends(get_current_user_with_org)):
-    return check_campaign_health(campaign_id)
+def get_campaign_health_status(campaign_id: str, current_user=Depends(get_current_user_with_org)):
+    if not find_campaign(campaign_id, current_user.org_id):
+        raise HTTPException(404, "Campaign not found")
+    return check_campaign_health(campaign_id, current_user.org_id)
 
 @router.get("/ml/status")
-async def get_ml_status():
+def get_ml_status():
     return {
         "engine_version": "3.0.0-alpha",
         "learning_mode": os.getenv("LEARNING_MODE", "off"),
@@ -213,7 +205,7 @@ async def get_ml_status():
     }
 
 @router.post("/ml/rollback")
-async def rollback_weights(current_user=Depends(get_current_user_with_org)):
+def rollback_weights(current_user=Depends(get_current_user_with_org)):
     """
     Reverts to previous weights stored in learning_updates.
     """
@@ -225,12 +217,12 @@ async def rollback_weights(current_user=Depends(get_current_user_with_org)):
         raise HTTPException(404, "No previous updates found to rollback")
         
     old = last_update["old_weights"]
-    db["engine_config"].update_one(
-        {"org_id": current_user.org_id},
-        {"$set": {"W_LLM": old["W_LLM"], "W_RULE": old["W_RULE"], "last_rollback": datetime.utcnow()}}
-    )
+    registry = ModelRegistry(db)
+    weights = registry.get_weights(current_user.org_id)
+    weights.update({"W_LLM": old["W_LLM"], "W_RULE": old["W_RULE"]})
+    registry.update_weights(current_user.org_id, weights)
     return {"ok": True, "restored_weights": old}
 
 @router.get("/orgs/schedule-suggestion")
-async def schedule_suggestion(lead_id: str, current_user=Depends(get_current_user_with_org)):
+def schedule_suggestion(lead_id: str, current_user=Depends(get_current_user_with_org)):
     return {"top_hours": get_schedule_suggestion(current_user.org_id, lead_id)}

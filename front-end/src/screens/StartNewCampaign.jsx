@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { API } from "../config";
 import { ArrowRight, Globe } from "lucide-react";
+import { apiFetch } from "../utils/apiFetch";
 
 const StartNewCampaign = ({ onNext }) => {
   const [website, setWebsite] = useState("");
@@ -11,7 +12,7 @@ const StartNewCampaign = ({ onNext }) => {
   const handleProceed = async () => {
     setErr(""); setLoading(true);
     try {
-      const res = await fetch(`${API}/campaigns/analyze`, {
+      const res = await apiFetch(`${API}/campaigns/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: 'include',
@@ -59,7 +60,7 @@ const StartNewCampaign = ({ onNext }) => {
         <button
           onClick={handleProceed}
           disabled={loading}
-          className="w-full bg-royal-amethyst hover:bg-royal-amethyst/90 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-xl transition-all duration-200 shadow-lg shadow-royal-amethyst/20 flex items-center justify-center gap-2"
+          className="w-full bg-royal-amethyst hover:bg-royal-amethyst/90 disabled:opacity-60 disabled:cursor-not-allowed text-on-primary font-semibold py-3 rounded-xl transition-all duration-200 shadow-lg shadow-royal-amethyst/20 flex items-center justify-center gap-2"
         >
           {loading ? (
             <span>Analyzing...</span>

@@ -1,29 +1,36 @@
-import os
-from unittest import mock
-import app.api.email_hub
+"""The "Auto" variant chooser learns from reply events (Phase 5)."""
+from collections import Counter
+from datetime import datetime
 
-def test_thompson_mode_toggle():
-    with mock.patch("app.api.email_hub.get_database") as mock_db, \
-         mock.patch("app.api.email_hub.thompson_select") as mock_ts:
-        
-        # mock DB collections
-        mock_col = mock.MagicMock()
-        mock_col.find.return_value = [{"name": "A"}, {"name": "B"}]
-        # mock best and promoted to bypass exceptions down the line
-        mock_col.find_one.return_value = None 
-        mock_db.return_value = {"template_performance": mock_col}
-        
-        # Test 1: Production Mode (default)
-        os.environ["EXPERIMENT_MODE"] = "production"
-        app.api.email_hub.select_template_variant("org1", "camp1")
-        mock_ts.assert_not_called()
-        
-        # Test 2: Research Mode
-        os.environ["EXPERIMENT_MODE"] = "research"
-        mock_ts.return_value = "A"
-        res = app.api.email_hub.select_template_variant("org1", "camp1")
-        assert mock_ts.called
-        assert res == "A"
-        
-        # Cleanup
-        del os.environ["EXPERIMENT_MODE"]
+from app.api.email_hub import select_template_variant, variant_stats
+
+
+def _events(db, variant, sent, replied):
+    for i in range(sent):
+        lid = f"{variant}{i}"
+        db.events.insert_one({"org_id": "o", "campaign_id": "c", "type": "sent", "variant": variant,
+                              "lead_id": lid, "at": datetime.utcnow()})
+        if i < replied:
+            db.events.insert_one({"org_id": "o", "campaign_id": "c", "type": "replied", "variant": variant,
+                                  "lead_id": lid, "at": datetime.utcnow()})
+
+
+def test_stats_come_from_events(db):
+    _events(db, "A", 10, 4)
+    _events(db, "B", 5, 0)
+    stats = {s["template_variant"]: s for s in variant_stats("o", "c")}
+    assert stats["A"] == {"template_variant": "A", "sent": 10, "positive_replies": 4}
+    assert stats["B"]["sent"] == 5 and stats["C"]["sent"] == 0
+
+
+def test_chooser_favours_the_variant_that_gets_replies(db):
+    _events(db, "A", 60, 18)
+    _events(db, "B", 60, 1)
+    _events(db, "C", 60, 2)
+    picks = Counter(select_template_variant("o", "c") for _ in range(200))
+    assert picks["A"] > 180
+
+
+def test_no_data_means_every_variant_gets_tried(db):
+    picks = Counter(select_template_variant("o", "c") for _ in range(300))
+    assert set(picks) == {"A", "B", "C"}

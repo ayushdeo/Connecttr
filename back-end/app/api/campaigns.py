@@ -1,114 +1,96 @@
 # app/api/campaigns.py
-import os, json, traceback, asyncio
+import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, HttpUrl
+from fastapi import APIRouter, HTTPException, Depends, Request
+from app.core.limiter import limiter
+from pydantic import BaseModel, Field, HttpUrl
 
 from app.services.web_extractor import extract_main_text
 from app.services.company_analyzer import analyze_company_brief
-from app.services.llm_client import LLMConfigError, LLMHTTPError
-from app.services.lead_discovery import discover_from_brief
-from app.services.contact_enricher import enrich_leads_with_email
+from app.services.llm_client import LLMConfigError
+from app.services.llm import LLMOutputError
+from app.services import discovery_jobs, org_limits
 from app.services.email_service import upsert_leads_to_hub
 from app.api.campaign_store import get_campaign_by_id
 from app.core.deps import get_current_user_with_org
 from app.models.user_model import UserInDB
 from app.db import get_audit_collection
 
+log = logging.getLogger("nexus")
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
 
 # ---------------------------------------------------------------------------
-# Lead discovery — streaming, always preview-mode (no DB write)
-# Frontend calls /confirm after user reviews the lead list.
+# Lead discovery: a background job (app/services/discovery_jobs.py).
+# POST /discover starts it, GET /jobs/{id} reports progress, GET /candidates
+# lists what it found, POST /confirm imports the ones the user picked.
 # ---------------------------------------------------------------------------
 
-@router.post("/{campaign_id}/discover")
+def _campaign_or_404(campaign_id: str, org_id: str) -> dict:
+    camp = get_campaign_by_id(campaign_id, org_id=org_id)
+    if not camp:
+        raise HTTPException(404, "Campaign not found")
+    return camp
+
+
+@router.post("/{campaign_id}/discover", status_code=202)
+@limiter.limit("10/hour")  # each run makes dozens of paid searches and AI calls
 def campaign_discover(
+    request: Request,
     campaign_id: str,
     current_user: UserInDB = Depends(get_current_user_with_org),
 ):
-    camp = get_campaign_by_id(campaign_id, org_id=current_user.org_id)
-    if not camp:
-        raise HTTPException(404, "Campaign not found")
-
-    brief = camp.get("brief") or {}
-    if camp.get("website"):
-        brief["client_website"] = camp["website"]
-
-    async def orchestrator():
-        loop = asyncio.get_event_loop()
-        try:
-            yield json.dumps({"type": "progress", "progress": 5, "step": "Starting lead search..."}) + "\n"
-
-            # --- Phase 1: Discovery (sync generator, run in thread pool) ---
-            leads = []
-
-            def _run_discovery():
-                result = []
-                for chunk in discover_from_brief(campaign_id, brief, per_query=12):
-                    if chunk.get("type") == "result":
-                        result = chunk.get("leads", [])
-                return result
-
-            # Yield progress while discovery runs in executor
-            yield json.dumps({"type": "progress", "progress": 15, "step": "Searching for leads across platforms..."}) + "\n"
-
-            # Run blocking scraping off the event loop
-            leads = await loop.run_in_executor(None, _run_discovery)
-
-            yield json.dumps({
-                "type": "progress",
-                "progress": 70,
-                "step": f"Found {len(leads)} candidates — finding contact info...",
-            }) + "\n"
-
-            # --- Phase 2: Enrichment (sync generator, run in thread pool) ---
-            def _run_enrichment():
-                result = leads
-                for chunk in enrich_leads_with_email(leads, max_to_enrich=50):
-                    if chunk.get("type") == "result":
-                        result = chunk.get("leads", [])
-                return result
-
-            leads = await loop.run_in_executor(None, _run_enrichment)
-
-            # --- Build summary ---
-            verified = sum(
-                1 for l in leads
-                if l.get("email") and l.get("status") not in ("Guessed", "Needs Email")
-            )
-            guessed = sum(1 for l in leads if l.get("status") == "Guessed")
-            needs_email = sum(1 for l in leads if l.get("status") == "Needs Email")
-
-            yield json.dumps({"type": "progress", "progress": 98, "step": "Preparing review..."}) + "\n"
-            yield json.dumps({
-                "type": "final",
-                "leads": leads,          # all leads — frontend renders review modal
-                "summary": {
-                    "total": len(leads),
-                    "verified": verified,
-                    "guessed": guessed,
-                    "needs_email": needs_email,
-                },
-            }) + "\n"
-
-        except Exception as e:
-            traceback.print_exc()
-            yield json.dumps({"type": "error", "message": f"Server Error: {e}"}) + "\n"
-
-    return StreamingResponse(orchestrator(), media_type="text/event-stream")
+    camp = _campaign_or_404(campaign_id, current_user.org_id)
+    if not (camp.get("brief") or {}).get("search_queries") and not (camp.get("brief") or {}).get("services"):
+        raise HTTPException(400, "This campaign has no brief yet. Analyze a website first.")
+    org_limits.refuse_if_closing(current_user.org_id)
+    running = discovery_jobs.public_job(discovery_jobs.latest_job(campaign_id, current_user.org_id))
+    if not running or running["status"] not in ("queued", "running"):  # a second click costs nothing
+        org_limits.take(current_user.org_id, "discoveries")
+    job = discovery_jobs.start_discovery(camp, current_user.org_id, current_user.id)
+    return {"job": job}
 
 
-# ---------------------------------------------------------------------------
-# Confirm — save user-reviewed leads to the database
-# ---------------------------------------------------------------------------
+@router.get("/{campaign_id}/jobs/latest")
+def campaign_latest_job(campaign_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
+    _campaign_or_404(campaign_id, current_user.org_id)
+    return {"job": discovery_jobs.public_job(discovery_jobs.latest_job(campaign_id, current_user.org_id))}
+
+
+@router.get("/{campaign_id}/jobs/{job_id}")
+def campaign_job(campaign_id: str, job_id: str, current_user: UserInDB = Depends(get_current_user_with_org)):
+    job = discovery_jobs.get_job(job_id, current_user.org_id, campaign_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return {"job": discovery_jobs.public_job(job)}
+
+
+@router.get("/{campaign_id}/candidates")
+def campaign_candidates(campaign_id: str, job_id: Optional[str] = None,
+                        current_user: UserInDB = Depends(get_current_user_with_org)):
+    _campaign_or_404(campaign_id, current_user.org_id)
+    job = (discovery_jobs.get_job(job_id, current_user.org_id, campaign_id) if job_id
+           else discovery_jobs.latest_job(campaign_id, current_user.org_id))
+    if not job:
+        return {"job": None, "candidates": [], "summary": {}}
+    cands = discovery_jobs.list_candidates(campaign_id, current_user.org_id, job["id"])
+    summary = {
+        "total": len(cands),
+        "relevant": sum(1 for c in cands if c.get("relevant")),
+        "verified": sum(1 for c in cands if c.get("email") and c.get("status_detail") not in ("Guessed", "Needs Email")),
+        "guessed": sum(1 for c in cands if c.get("status_detail") == "Guessed"),
+        "needs_email": sum(1 for c in cands if c.get("relevant") and not c.get("email")),
+    }
+    return {"job": discovery_jobs.public_job(job), "candidates": cands, "summary": summary}
+
 
 class ConfirmIn(BaseModel):
-    leads: list[dict]
+    candidate_ids: list[str] = []
+    job_id: Optional[str] = None
+    # Addresses the user typed in the review for candidates without one
+    emails: dict[str, str] = {}
 
 
 @router.post("/{campaign_id}/confirm")
@@ -117,25 +99,36 @@ def campaign_confirm(
     body: ConfirmIn,
     current_user: UserInDB = Depends(get_current_user_with_org),
 ):
-    camp = get_campaign_by_id(campaign_id, org_id=current_user.org_id)
-    if not camp:
-        raise HTTPException(404, "Campaign not found")
+    _campaign_or_404(campaign_id, current_user.org_id)
+    if not body.candidate_ids:
+        raise HTTPException(400, "No leads selected")
 
-    if not body.leads:
-        raise HTTPException(400, "No leads to import")
+    q = {"org_id": current_user.org_id, "campaign_id": campaign_id,
+         "id": {"$in": body.candidate_ids}, "status": "candidate"}
+    if body.job_id:
+        q["job_id"] = body.job_id
+    col = discovery_jobs.candidates_col()
+    chosen = list(col.find(q))
+    if not chosen:
+        raise HTTPException(404, "None of those candidates were found")
 
-    upsert_leads_to_hub(body.leads, org_id=current_user.org_id)
+    for c in chosen:
+        typed = (body.emails.get(c["id"]) or "").strip()
+        if typed and "@" in typed:
+            c.update(email=typed, email_source="manual", email_verified=False, status_detail="Guessed")
+    upsert_leads_to_hub([discovery_jobs.candidate_to_lead(c) for c in chosen], org_id=current_user.org_id)
+    col.update_many({"_id": {"$in": [c["_id"] for c in chosen]}}, {"$set": {"status": "imported"}})
 
     get_audit_collection().insert_one({
         "org_id": current_user.org_id,
         "user_id": current_user.id,
         "action": "discover_leads",
         "resource": f"campaign/{campaign_id}",
-        "metadata": {"count": len(body.leads)},
+        "metadata": {"count": len(chosen), "job_id": body.job_id},
         "timestamp": datetime.utcnow(),
     })
 
-    return {"imported": len(body.leads)}
+    return {"imported": len(chosen)}
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +137,7 @@ def campaign_confirm(
 
 class AnalyzeIn(BaseModel):
     website: Optional[HttpUrl] = None
-    prompt: Optional[str] = None
+    prompt: Optional[str] = Field(default=None, max_length=10_000)
 
 
 class AnalyzeOut(BaseModel):
@@ -155,10 +148,13 @@ class AnalyzeOut(BaseModel):
 
 
 @router.post("/analyze", response_model=AnalyzeOut)
+@limiter.limit("20/hour")
 def analyze(
+    request: Request,
     input: AnalyzeIn,
     current_user: UserInDB = Depends(get_current_user_with_org),
 ):
+    org_limits.take(current_user.org_id, "ai")
     text_source = ""
     mode = "prompt"
 
@@ -166,9 +162,14 @@ def analyze(
         try:
             text_source, _ = extract_main_text(str(input.website))
             mode = "website"
+            if not text_source.strip() and not input.prompt:
+                raise HTTPException(status_code=400, detail="Couldn't read that website. Add a short description instead.")
+        except HTTPException:
+            raise
         except Exception as e:
+            log.warning("[analyze] website fetch failed: %s", type(e).__name__)
             if not input.prompt:
-                raise HTTPException(status_code=400, detail=f"Website fetch failed: {e}")
+                raise HTTPException(status_code=400, detail="Couldn't read that website. Add a short description instead.")
 
     if not text_source and not input.prompt:
         raise HTTPException(status_code=400, detail="Provide a website URL or a text description")
@@ -177,11 +178,14 @@ def analyze(
     try:
         brief = analyze_company_brief(basis, website=str(input.website) if input.website else None)
     except LLMConfigError as e:
-        raise HTTPException(status_code=502, detail=f"LLM config error: {e}")
-    except LLMHTTPError as e:
-        raise HTTPException(status_code=502, detail=f"LLM service error: {e}")
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Brief analysis failed: {e}")
+        log.error("[analyze] AI provider configuration: %s", e)
+        raise HTTPException(status_code=502, detail="The AI service isn't set up correctly. Please tell your administrator.")
+    except LLMOutputError as e:
+        log.warning("[analyze] unusable AI answer: %s", e)
+        raise HTTPException(status_code=502, detail="The AI model's answer couldn't be used. Please try again.")
+    except Exception as e:  # LLMHTTPError included
+        log.error("[analyze] failed: %s", e)
+        raise HTTPException(status_code=502, detail="The AI service didn't answer. Please try again in a minute.")
 
     validation_passed = brief.pop("_validation_passed", True)
     validation_reason = brief.pop("_validation_reason", "")

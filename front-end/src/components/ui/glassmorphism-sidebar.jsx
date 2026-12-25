@@ -32,7 +32,7 @@ const pageContent = {
         description: "Welcome back, Team. Here's what's happening today.",
         content: (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                <ContentCard title="Active Campaigns" value="12" valueColor="text-royal-amethyst" />
+                <ContentCard title="Active Campaigns" value="12" valueColor="text-mist" />
                 <ContentCard title="Emails Sent" value="1,240" valueColor="text-soft-violet" />
                 <ContentCard title="Leads Found" value="843" valueColor="text-lilac-mist" />
             </div>
@@ -46,7 +46,7 @@ const pageContent = {
                 <div className="bg-slate/50 rounded-2xl p-6 border border-white/5 lg:col-span-2 h-64 flex items-center justify-center">
                     <p className="text-soft-violet">Chart placeholder for Lead Growth</p>
                 </div>
-                <ContentCard title="Bounce Rate" value="2.5%" valueColor="text-royal-amethyst" />
+                <ContentCard title="Bounce Rate" value="2.5%" valueColor="text-mist" />
                 <ContentCard title="Response Rate" value="8.1%" valueColor="text-lilac-mist" />
             </div>
         )
@@ -91,7 +91,7 @@ const pageContent = {
         content: (
             <div className="bg-slate/50 rounded-2xl p-6 border border-white/5">
                 <ul className="space-y-4">
-                    <TaskItem text="Finalize target list" status="Due Tomorrow" statusColor="text-royal-amethyst" />
+                    <TaskItem text="Finalize target list" status="Due Tomorrow" statusColor="text-mist" />
                     <TaskItem text="Draft follow-up templates" status="In Progress" statusColor="text-soft-violet" />
                     <TaskItem text="Update CRM" status="Completed" statusColor="text-lilac-mist" />
                 </ul>
@@ -124,7 +124,7 @@ const Sidebar = ({ activePage, setActivePage }) => (
                     key={item.page}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ease-out font-medium
                         ${activePage === item.page
-                            ? 'bg-royal-amethyst text-white shadow-lg shadow-royal-amethyst/20 scale-[1.02]'
+                            ? 'bg-royal-amethyst text-on-primary shadow-lg shadow-royal-amethyst/20 scale-[1.02]'
                             : 'text-soft-violet hover:bg-white/5 hover:text-white'}`}
                     onClick={() => setActivePage(item.page)}
                 >
@@ -170,11 +170,7 @@ export const DashboardLayout = () => {
 
     // Background using brand colors (Ink base + gradients)
     return (
-        <div className="relative min-h-screen w-full flex bg-ink text-mist overflow-hidden font-sans">
-            {/* Background shapes/gradients to mimic "shape-1/2" functionality but with Tailwind */}
-            <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-royal-amethyst rounded-full blur-[120px] opacity-20 pointer-events-none"></div>
-            <div className="absolute bottom-[10%] right-[-5%] w-[30%] h-[40%] bg-midnight-plum rounded-full blur-[100px] opacity-30 pointer-events-none"></div>
-
+        <div className="dark relative min-h-screen w-full flex bg-ink text-mist overflow-hidden font-sans">
             <Sidebar activePage={activePage} setActivePage={setActivePage} />
             <MainContent activePage={activePage} />
         </div>
