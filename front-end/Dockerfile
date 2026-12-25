@@ -1,7 +1,7 @@
 # Connecttr web app: build the React bundle, serve it with Caddy.
 # On the single-box deploy (deploy/) this same Caddy also proxies /api to the API,
 # so the browser talks to one origin and cookies stay first-party.
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
