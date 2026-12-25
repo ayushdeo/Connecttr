@@ -29,7 +29,7 @@ penetration test and not a certification** (SOC 2, ISO 27001): don't describe it
 Google-only sign-in (no passwords stored), organization separation with tests, roles,
 cross-site write protection, AES-256-GCM for mailbox tokens, a separate key per purpose,
 authenticated webhooks, audit log, encrypted backups with a restore test, error alerts
-without personal data, no secrets found in the repository or its history.
+without personal data, no working secrets in the current code.
 
 ## Still open
 
@@ -37,6 +37,7 @@ without personal data, no secrets found in the repository or its history.
 |---|---|---|
 | Turn on secret scanning, push protection and Dependabot security updates | Repository owner | GitHub → Settings → Advanced Security. Free for public repositories. |
 | `LIGHTSAIL_HOST_KEY` repository variable | Owner, at first deploy | See the top of `deploy-lightsail.yml`. |
+| Confirm the old Scrape.do token is dead | Owner | It was hardcoded until August 2026 and is still in the public git history. The roadmap records it as replaced; check in Scrape.do that the old one is refused. An earlier version of this page wrongly said the history held no secrets. |
 | 2-Step Verification on the Google, GitHub, AWS, Atlas and domain accounts | Owner | The accounts that control everything else. |
 | Atlas: allow only the server's address; a database user limited to this database | Owner, at first deploy | |
 | react-router 6 has four advisories, fixed only in version 7 | Later | Three need link targets controlled by an attacker or server rendering, which this app doesn't have. The fourth (slow matching of very long addresses) only slows the visitor's own browser. |
