@@ -74,7 +74,7 @@ export default function ContactMessages() {
                 </div>
                 <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed">{r.message}</p>
                 <p className="mt-3 text-sm break-words">
-                  <a className="underline" href={`mailto:${encodeURIComponent(r.email).replace("%40", "@")}`}>{r.email}</a>
+                  <a className="underline" href={`mailto:${r.email.split("@").map(encodeURIComponent).join("@")}`}>{r.email}</a>
                   {/* typed by a stranger: shown as text, never as a link */}
                   {r.company_url && <span className="text-soft-violet ml-4">{r.company_url}</span>}
                 </p>
