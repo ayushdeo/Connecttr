@@ -1,5 +1,4 @@
 """Phases 3-5 end to end on the API: unsubscribe, reply -> AI answer, meeting booked, pipeline, analytics."""
-import base64
 import hashlib
 import hmac
 import json
@@ -7,18 +6,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.core import config
 from app.services import outreach_settings as ost
-
-
-def basic(user, pw):
-    return {"Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
 
 
 @pytest.fixture()
 def org(db, two_orgs, monkeypatch):
-    monkeypatch.setattr(config, "POSTMARK_WEBHOOK_PASSWORD", "a-long-webhook-password")
-    monkeypatch.setattr(config, "POSTMARK_WEBHOOK_USER", "postmark")
     monkeypatch.setenv("LLM_DRY_RUN", "1")
     a = two_orgs["org_a"]
     db.campaigns.insert_one({"id": "cA", "org_id": a, "name": "Launch photos",
@@ -40,9 +32,12 @@ def org(db, two_orgs, monkeypatch):
     return {**two_orgs, "a": a}
 
 
-def _reply(client, text, mailbox="cA.maya", msg_id="pm-in-1"):
-    payload = {"MailboxHash": mailbox, "TextBody": text, "Subject": "Re: Photos for your launch", "MessageID": msg_id}
-    return client.post("/emailhub/webhooks/postmark/inbound", json=payload, headers=basic("postmark", "a-long-webhook-password"))
+def _reply(client, org, text, msg_id="in-1"):
+    """What the outreach engine posts when it finds a reply in Gmail."""
+    return client.post("/emailhub/webhooks/gmail/inbound", headers={"X-API-KEY": "test-api-secret"}, json={
+        "org_id": org["a"], "lead_id": "maya", "campaign_id": "cA", "gmail_message_id": msg_id, "thread_id": "t-1",
+        "rfc_message_id": "<maya-1@brightside.example.com>", "sender": "maya@brightside.example.com",
+        "subject": "Re: Photos for your launch", "text": text, "mailbox_email": "me@studio.example.com"})
 
 
 # ---- unsubscribe ------------------------------------------------------------
@@ -86,17 +81,17 @@ def test_settings_are_admin_only_and_validated(client, db, org):
 def test_meeting_reply_stops_follow_ups_and_drafts_answer_with_booking_link(client, db, org, monkeypatch):
     from app.api import email_hub
     monkeypatch.setattr(email_hub, "classify_reply", lambda o, r: {"category": "meeting", "confidence": 90})
-    assert _reply(client, "Sure, let's talk next week").status_code == 200
+    assert _reply(client, org, "Sure, let's talk next week").status_code == 200
 
     lead = db.leads.find_one({"id": "maya"})
     assert lead["status"] == "Responded" and lead["reply_category"] == "meeting"
     assert {m["status"] for m in db.outbound_messages.find({"lead_id": "maya"})} == {"cancelled"}
     assert db.events.count_documents({"type": "replied", "lead_id": "maya"}) == 1
-    # Postmark retries the same webhook: still one event
-    _reply(client, "Sure, let's talk next week")
+    # the engine may post the same message twice: still one event
+    _reply(client, org, "Sure, let's talk next week")
     assert db.events.count_documents({"type": "replied", "lead_id": "maya"}) == 1
 
-    msg = db.emails.find_one({"provider_msg_id": "pm-in-1"})
+    msg = db.emails.find_one({"provider_msg_id": "in-1"})
     draft = msg["reply_draft"]  # written by the background task
     assert "https://cal.com/studio/intro" in draft["body"] and draft["booking_link_included"] is True
     replies = client.get("/emailhub/replies", headers=org["auth_a"]).json()
@@ -106,9 +101,9 @@ def test_meeting_reply_stops_follow_ups_and_drafts_answer_with_booking_link(clie
 def test_unsubscribe_reply_blocks_the_address(client, db, org, monkeypatch):
     from app.api import email_hub
     monkeypatch.setattr(email_hub, "classify_reply", lambda o, r: {"category": "unsubscribe", "confidence": 95})
-    _reply(client, "Please remove me")
+    _reply(client, org, "Please remove me")
     assert db.leads.find_one({"id": "maya2"})["do_not_contact"] is True
-    assert "reply_draft" not in db.emails.find_one({"provider_msg_id": "pm-in-1"})
+    assert "reply_draft" not in db.emails.find_one({"provider_msg_id": "in-1"})
 
 
 def test_referral_reply_creates_the_new_lead(client, db, org, monkeypatch):
@@ -117,17 +112,16 @@ def test_referral_reply_creates_the_new_lead(client, db, org, monkeypatch):
     monkeypatch.setattr(email_hub, "classify_reply", lambda o, r: {"category": "referral", "confidence": 80})
     monkeypatch.setattr(sequence_writer, "REPLY_FIXTURE", {**sequence_writer.REPLY_FIXTURE,
                         "referral_name": "Sam Lee", "referral_email": "sam@brightside.example.com"})
-    _reply(client, "Talk to Sam, sam@brightside.example.com")
+    _reply(client, org, "Talk to Sam, sam@brightside.example.com")
     new = db.leads.find_one({"email": "sam@brightside.example.com"})
     assert new["org_id"] == org["a"] and new["source"] == "referral" and new["referred_by"] == "maya"
 
 
-def test_answering_a_reply_marks_it_done_and_keeps_the_lead_stage(client, db, org, monkeypatch):
+def test_answering_a_reply_marks_it_done_and_keeps_the_lead_stage(client, db, org, gmail_sent, monkeypatch):
     from app.api import email_hub
     monkeypatch.setattr(email_hub, "classify_reply", lambda o, r: {"category": "question", "confidence": 80})
-    monkeypatch.setattr(email_hub, "send_postmark_email", lambda **kw: {"MessageID": "pm-out-9"})
-    _reply(client, "What does it cost?")
-    inbound = db.emails.find_one({"provider_msg_id": "pm-in-1"})
+    _reply(client, org, "What does it cost?")
+    inbound = db.emails.find_one({"provider_msg_id": "in-1"})
     r = client.post("/emailhub/send", headers=org["auth_a"], json={
         "lead_id": "maya", "campaign_id": "cA", "from_email": "me@studio.example.com", "choice": "manual",
         "draft": {"subject": "Re: Photos", "body": "It starts at $500."}, "reply_to_message_id": inbound["id"]})
@@ -135,20 +129,17 @@ def test_answering_a_reply_marks_it_done_and_keeps_the_lead_stage(client, db, or
     assert db.leads.find_one({"id": "maya"})["status"] == "Responded"
     assert client.get("/emailhub/replies", headers=org["auth_a"]).json() == []
     # an answer to a reply is not a cold email: no unsubscribe footer
-    assert "Unsubscribe" not in db.emails.find_one({"provider_msg_id": "pm-out-9"})["text"]
+    assert "Unsubscribe" not in db.emails.find_one({"provider_msg_id": "g-1"})["text"]
 
 
-def test_cold_send_from_email_hub_gets_footer_and_needs_a_known_sender(client, db, org, monkeypatch):
-    from app.api import email_hub
-    seen = {}
-    monkeypatch.setattr(email_hub, "send_postmark_email", lambda **kw: seen.update(kw) or {"MessageID": "pm-2"})
+def test_cold_send_from_email_hub_gets_footer_and_needs_a_known_sender(client, db, org, gmail_sent):
     body = {"lead_id": "raj", "campaign_id": "cA", "choice": "A", "draft": {"subject": "Hi", "body": "Hello Raj"}}
     assert client.post("/emailhub/send", headers=org["auth_a"],
                        json={**body, "from_email": "nobody@x.example.com"}).status_code == 400
     r = client.post("/emailhub/send", headers=org["auth_a"], json={**body, "from_email": "me@studio.example.com"})
     assert r.status_code == 200, r.text
-    assert "1 Main St" in seen["text_body"] and "/u/" in seen["text_body"]
-    assert any(h["Name"] == "List-Unsubscribe" for h in seen["extra_headers"])
+    [seen] = gmail_sent
+    assert "1 Main St" in seen["body"] and "/u/" in seen["body"] and "List-Unsubscribe" in seen["headers"]
     assert db.events.find_one({"type": "sent", "lead_id": "raj"})["variant"] == "A"
 
 
@@ -236,66 +227,25 @@ def test_analytics_counts_leads_from_events(client, db, org):
     assert client.get("/analytics/summary", headers=org["auth_b"]).json()["totals"]["contacted"] == 1
 
 
-# ---- Postmark threading -------------------------------------------------------
+# ---- one conversation -----------------------------------------------------------
 
-def test_postmark_client_sets_message_id_and_reply_headers(monkeypatch):
-    from app.services import postmark_client as pm
-    seen = []
-
-    class R:
-        status_code = 200
-
-        def json(self):
-            return {"MessageID": "pm-x"}
-
-    monkeypatch.setattr(pm, "POSTMARK_TOKEN", "t")
-    monkeypatch.setattr(pm, "POSTMARK_STREAM", "s")
-    monkeypatch.setattr(pm, "INBOUND_DOMAIN", "in.example.com")
-    monkeypatch.setattr(pm.requests, "post", lambda url, headers, json, timeout: seen.append(json) or R())
-    kw = dict(campaign_id="c", lead_id="l", to_email="t@x.example", from_email="me@studio.example.com",
-              subject="s", text_body="b")
-    first = pm.send_postmark_email(**kw)
-    h1 = {h["Name"]: h["Value"] for h in seen[0]["Headers"]}
-    assert first["RfcMessageId"] == h1["Message-ID"] and h1["Message-ID"].endswith("@studio.example.com>")
-    assert "In-Reply-To" not in h1 and "References" not in h1
-
-    pm.send_postmark_email(**kw, in_reply_to="<b@x>", references=["<a@x>"])
-    h2 = {h["Name"]: h["Value"] for h in seen[1]["Headers"]}
-    assert h2["In-Reply-To"] == "<b@x>" and h2["References"] == "<a@x> <b@x>"
-
-
-def test_postmark_emails_stay_in_one_conversation(client, db, org, monkeypatch):
-    """First email, then the prospect's reply, then our answer: each points at the one before."""
+def test_emails_stay_in_one_conversation(client, db, org, gmail_sent, monkeypatch):
+    """First email, the prospect's reply, our answer: each points at the one before."""
     from app.api import email_hub
-    calls = []
-
-    def fake_send(**kw):
-        calls.append(kw)
-        return {"MessageID": f"pm-{len(calls)}", "RfcMessageId": f"<out{len(calls)}@studio.example.com>"}
-    monkeypatch.setattr(email_hub, "send_postmark_email", fake_send)
+    monkeypatch.setattr(email_hub, "classify_reply", lambda o, r: {"category": "question", "confidence": 80})
+    db.leads.update_one({"id": "maya"}, {"$set": {"status": "New"}})
 
     def send(subject):
         r = client.post("/emailhub/send", headers=org["auth_a"], json={
-            "lead_id": "raj", "campaign_id": "cA", "from_email": "me@studio.example.com", "choice": "A",
-            "draft": {"subject": subject, "body": "Hi Raj"}})
+            "lead_id": "maya", "campaign_id": "cA", "from_email": "me@studio.example.com", "choice": "A",
+            "draft": {"subject": subject, "body": "Hi Maya"}})
         assert r.status_code == 200, r.text
+        return gmail_sent[-1]
 
-    send("Launch photos")
-    assert calls[0]["in_reply_to"] is None
-    send("Re: Launch photos")
-    assert calls[1]["in_reply_to"] == "<out1@studio.example.com>"
-
-    payload = {"MailboxHash": "cA.raj", "TextBody": "Sounds good, what does it cost?", "Subject": "Re: Launch photos",
-               "MessageID": "pm-in-9", "Headers": [
-                   {"Name": "Message-ID", "Value": "<raj-1@acme.example.com>"},
-                   {"Name": "References", "Value": "<out1@studio.example.com> <out2@studio.example.com>"}]}
-    assert client.post("/emailhub/webhooks/postmark/inbound", json=payload,
-                       headers=basic("postmark", "a-long-webhook-password")).status_code == 200
-    stored = db.emails.find_one({"provider_msg_id": "pm-in-9"})
-    assert stored["rfc_message_id"] == "<raj-1@acme.example.com>"
-
-    send("Re: Launch photos")
-    assert calls[2]["in_reply_to"] == "<raj-1@acme.example.com>"
-    assert calls[2]["references"] == ["<out1@studio.example.com>", "<out2@studio.example.com>"]
-    last = db.emails.find_one({"provider_msg_id": "pm-3"})
-    assert last["rfc_message_id"] == "<out3@studio.example.com>" and "thread_id" not in last
+    first = send("Launch photos")
+    assert first["in_reply_to"] is None and first["thread_id"] is None
+    second = send("Re: Launch photos")
+    assert second["in_reply_to"] == "<out1@studio.example.com>" and second["thread_id"] == "t-1"
+    assert _reply(client, org, "Sounds good, what does it cost?").json()["status"] == "stored"
+    answer = send("Re: Launch photos")
+    assert answer["in_reply_to"] == "<maya-1@brightside.example.com>" and answer["thread_id"] == "t-1"

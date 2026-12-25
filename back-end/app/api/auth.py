@@ -1,6 +1,7 @@
 import os
 from bson import ObjectId
 from fastapi import APIRouter, Request, Depends, HTTPException, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, RedirectResponse
 from authlib.integrations.starlette_client import OAuth
 from starlette.config import Config
@@ -256,7 +257,7 @@ async def read_users_me(request: Request):
     user = await get_current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    return {"user": user}
+    return {"user": {**jsonable_encoder(user), "site_admin": config.is_site_admin(user.email)}}
 
 @router.post("/logout")
 async def logout(request: Request):

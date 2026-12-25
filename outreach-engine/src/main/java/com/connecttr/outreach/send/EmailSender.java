@@ -5,7 +5,7 @@ import com.connecttr.outreach.model.OutboundMessage;
 /** Hands one message to an email provider. */
 public interface EmailSender {
 
-    /** Provider name for logs (e.g. "gmail", "postmark", "log"). */
+    /** Provider name for logs ("gmail" or "log"). */
     String name();
 
     /**

@@ -38,13 +38,6 @@ def org(db, two_orgs):
     return {**two_orgs, "a": a, "b": two_orgs["org_b"]}
 
 
-@pytest.fixture()
-def postmark(monkeypatch):
-    sent = []
-    monkeypatch.setattr("app.api.email_hub.send_postmark_email", lambda **k: sent.append(k) or {"MessageID": str(len(sent))})
-    return sent
-
-
 def _send(client, org, **extra):
     return client.post("/emailhub/send", headers=org["auth_a"], json={
         "lead_id": "raj", "campaign_id": "cA", "from_email": "me@studio.example.com", "choice": "A",
@@ -104,17 +97,17 @@ def test_source_notice_says_only_what_is_known(lead, expected):
     assert expected in ost.source_notice(lead)
 
 
-def test_footer_carries_notice_unless_turned_off(client, db, org, postmark):
+def test_footer_carries_notice_unless_turned_off(client, db, org, gmail_sent):
     db.leads.update_one({"id": "raj"}, {"$set": {"email_source": "public_page", "email_source_url": "https://acme.example.com/team"}})
     assert _send(client, org).status_code == 200
-    assert "found your work address on acme.example.com" in postmark[-1]["text_body"]
+    assert "found your work address on acme.example.com" in gmail_sent[-1]["body"]
     # an address typed over the lead's own did not come from that page
     assert _send(client, org, to_email="other@acme.example.com").status_code == 200
-    assert "found your work address" not in postmark[-1]["text_body"]
+    assert "found your work address" not in gmail_sent[-1]["body"]
     r = client.put("/outreach/settings", headers=org["auth_a"], json={"source_notice": False})
     assert r.json()["source_notice"] is False
     _send(client, org)
-    assert "address" not in postmark[-1]["text_body"].split("--")[1] and "Unsubscribe" in postmark[-1]["text_body"]
+    assert "address" not in gmail_sent[-1]["body"].split("--")[1] and "Unsubscribe" in gmail_sent[-1]["body"]
     assert client.put("/outreach/settings", headers=org["auth_a"], json={"privacy_url": "http://x.example"}).status_code == 422
 
 
@@ -132,7 +125,7 @@ def test_daily_cap_counts_and_refuses(db, org):
     org_limits.take(org["a"], "ai")
 
 
-def test_cold_sends_stop_at_the_org_cap_but_replies_dont(client, db, org, postmark):
+def test_cold_sends_stop_at_the_org_cap_but_replies_dont(client, db, org, gmail_sent):
     db.organizations.update_one({"_id": ObjectId(org["a"])}, {"$set": {"limits": {"sends": 1}}})
     assert _send(client, org).status_code == 200
     r = _send(client, org)
@@ -141,11 +134,12 @@ def test_cold_sends_stop_at_the_org_cap_but_replies_dont(client, db, org, postma
     assert _send(client, org).status_code == 200
 
 
-def test_failed_send_gives_the_slot_back(client, org, monkeypatch):
-    def boom(**_):
-        raise RuntimeError("postmark down")
-    monkeypatch.setattr("app.api.email_hub.send_postmark_email", boom)
-    assert _send(client, org).status_code == 500
+@pytest.mark.parametrize("error,status", [(gmail.GmailError("busy", retryable=True), 502), (RuntimeError("bug"), 500)])
+def test_failed_send_gives_the_slot_back(client, org, gmail_sent, monkeypatch, error, status):
+    def boom(*_, **__):
+        raise error
+    monkeypatch.setattr(gmail, "send", boom)
+    assert _send(client, org).status_code == status
     assert org_limits.used(org["a"], "sends") == 0
 
 
@@ -162,7 +156,7 @@ def _events(db, org_id, type_, n, at=None):
     db.events.insert_many([{"org_id": org_id, "type": type_, "at": at or datetime.utcnow()} for _ in range(n)])
 
 
-def test_high_bounce_rate_pauses_cold_email_until_resumed(client, db, org, postmark):
+def test_high_bounce_rate_pauses_cold_email_until_resumed(client, db, org, gmail_sent):
     _events(db, org["a"], "sent", 40)
     _events(db, org["a"], "bounced", 4)
     org_limits.check_reputation(org["a"])

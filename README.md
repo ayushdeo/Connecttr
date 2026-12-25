@@ -28,14 +28,14 @@ B2B outbound is manually expensive: finding the right companies, getting contact
 
 ```
 React 19 (SPA)  ⇅ REST + SSE streaming ⇅  FastAPI (Python)  ⇅  MongoDB Atlas
-       integrations:  Perplexity Sonar · Scrape.do · Jina.ai · Postmark · Google OAuth
+       integrations:  Perplexity Sonar · Scrape.do · Jina.ai · Gmail API · Google OAuth
        deploy:        Render (Gunicorn/UvicornWorker backend + static frontend)
 ```
 
 ### The four phases
 1. **Lead discovery** — Perplexity Sonar turns a client's website into a structured brief (ICP, buying signals, ready-made search queries); those queries hit a JS-rendering Google proxy; results are filtered and heuristically scored; contacts are enriched (Jina.ai → BeautifulSoup fallback) and upserted to MongoDB — streamed to the UI over **SSE**.
 2. **Intent scoring** — a composite 0–100 score blending `rule_score` (0.30), `llm_score` (0.50, Perplexity), and `engagement_score` (0.20 from opens/clicks/replies).
-3. **Email generation & sending** — personalized templates sent via **Postmark**; open/click/reply webhooks update engagement and recompute scores in real time.
+3. **Email generation & sending** — personalized drafts you approve, sent from your own **Gmail**; replies and bounces update engagement and recompute scores.
 4. **Campaign health & learning** — when observed vs. predicted conversion diverges by >5% (over 30+ events), the scoring weights (`W_LLM` / `W_RULE`) are **auto-tuned in 1% increments, stored per org**.
 
 ## ✨ Engineering highlights
@@ -65,7 +65,7 @@ React 19 (SPA)  ⇅ REST + SSE streaming ⇅  FastAPI (Python)  ⇅  MongoDB Atl
 ## 🧰 Tech stack
 
 **Frontend** `React 19` · `Radix UI` · `Tailwind` · `framer-motion` · `Google OAuth` · `jwt-decode`
-**Backend** `FastAPI` · `MongoDB Atlas` · `Perplexity Sonar` · `Postmark` · `Scrape.do` · `Jina.ai`
+**Backend** `FastAPI` · `MongoDB Atlas` · `Perplexity Sonar` · `Gmail API` · `Scrape.do` · `Jina.ai`
 **Infra** `Render` · Gunicorn/UvicornWorker · SSE streaming · API-key service auth
 
 ---

@@ -64,7 +64,7 @@ class OutreachWorkerIntegrationTest {
 
     private OutreachWorker worker(int dailyCap) {
         var props = new OutreachProperties(Duration.ofSeconds(30), 20, Duration.ofMinutes(5), 3, dailyCap, 1000, "log",
-                "test-worker", null, null, null, null);
+                "test-worker", null, null, null);
         return new OutreachWorker(store, quota, orgs, sender, props, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -241,7 +241,7 @@ class OutreachWorkerIntegrationTest {
 
     @Test
     void transientErrorRetriesThenFails() {
-        sender.failWith = new SendException("Postmark HTTP 503", true);
+        sender.failWith = new SendException("Gmail HTTP 503", true);
         message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
 
         worker(30).runOnce();
@@ -260,11 +260,11 @@ class OutreachWorkerIntegrationTest {
 
     @Test
     void permanentErrorFailsAtOnce() {
-        sender.failWith = new SendException("Postmark HTTP 422: Inactive recipient", false);
+        sender.failWith = new SendException("Gmail HTTP 400: Invalid To header", false);
         message("s1", "lead1", 1, 0, NOW.minusSeconds(60));
         worker(30).runOnce();
         assertThat(msg("s1").getString("status")).isEqualTo(MessageStatus.FAILED);
-        assertThat(msg("s1").getString("last_error")).contains("Inactive recipient");
+        assertThat(msg("s1").getString("last_error")).contains("Invalid To header");
     }
 
     @Test

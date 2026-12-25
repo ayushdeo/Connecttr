@@ -39,7 +39,6 @@ class SettingsIn(BaseModel):
     booking_url: str | None = Field(default=None, max_length=300)
     company_name: str | None = Field(default=None, max_length=120)
     signature: str | None = Field(default=None, max_length=500)
-    track_engagement: bool | None = None
     source_notice: bool | None = None
     privacy_url: str | None = Field(default=None, max_length=300)
     # True: an owner/admin accepts the outreach rules (required for cold email)

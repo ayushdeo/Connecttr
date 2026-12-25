@@ -6,7 +6,7 @@ export default function DashboardHome({ onNavigate }) {
   const [stats, setStats] = useState({
     leads: 0,
     sent: 0,
-    openRate: 0,
+    replies: 0,
     responseRate: 0
   });
 
@@ -20,13 +20,12 @@ export default function DashboardHome({ onNavigate }) {
 
         const totalLeads = data.length;
         const sent = data.filter(l => ["Sent", "Opened", "Responded"].includes(l.status)).length;
-        const opened = data.filter(l => ["Opened", "Responded"].includes(l.status)).length;
         const responded = data.filter(l => l.status === "Responded").length;
 
         setStats({
           leads: totalLeads,
           sent: sent,
-          openRate: sent > 0 ? Math.round((opened / sent) * 100) : 0,
+          replies: responded,
           responseRate: sent > 0 ? Math.round((responded / sent) * 100) : 0
         });
       })
@@ -48,7 +47,7 @@ export default function DashboardHome({ onNavigate }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         <MetricCard label="Leads Found" value={stats.leads} />
         <MetricCard label="Emails Sent" value={stats.sent} />
-        <MetricCard label="Open Rate" value={`${stats.openRate}%`} />
+        <MetricCard label="Replies" value={stats.replies} />
         <MetricCard label="Response Rate" value={`${stats.responseRate}%`} />
       </div>
 

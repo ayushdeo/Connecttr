@@ -1,8 +1,8 @@
 # app/services/error_alerts.py
 # Error monitoring without a third party. Every ERROR log line (unhandled request
 # errors, failed background jobs, webhook failures) is grouped by where it happened,
-# counted in `error_reports`, and sent to ALERT_EMAIL (through Postmark) and/or
-# ALERT_WEBHOOK_URL: the first time, then at most once an hour per group.
+# counted in `error_reports`, and sent to ALERT_WEBHOOK_URL:
+# the first time, then at most once an hour per group.
 #
 # Alerts can leave the server, so they carry the log line's fixed text and the error
 # type, not the values filled into it (which may hold a prospect's name or email text).
@@ -94,17 +94,6 @@ def _notify(kind: str, message: str, where: str, count: int, first_seen: datetim
             requests.post(config.ALERT_WEBHOOK_URL, json={"text": f"Connecttr error: {text}"}, timeout=10)
         except requests.RequestException as e:
             log.warning("alert webhook failed: %s", type(e).__name__)
-    token, sender = os.getenv("POSTMARK_TOKEN"), os.getenv("POSTMARK_FROM_EMAIL", "").strip()
-    if config.ALERT_EMAIL and token and sender:
-        try:
-            r = requests.post("https://api.postmarkapp.com/email", timeout=20, json={
-                "From": sender, "To": config.ALERT_EMAIL, "Subject": f"[Connecttr] {kind} in {where}"[:150],
-                "TextBody": text, "MessageStream": "outbound", "TrackOpens": False, "TrackLinks": "None",
-            }, headers={"X-Postmark-Server-Token": token, "Accept": "application/json"})
-            if r.status_code >= 400:
-                log.warning("alert email refused: HTTP %s", r.status_code)
-        except requests.RequestException as e:
-            log.warning("alert email failed: %s", type(e).__name__)
 
 
 class AlertHandler(logging.Handler):

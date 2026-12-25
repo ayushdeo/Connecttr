@@ -93,7 +93,6 @@ export function Privacy() {
         <li><strong>Your work email address</strong>: found on a public page, through an email-finding service (if the customer enabled one), or guessed from the company's usual address pattern. Guessed addresses are marked as guessed.</li>
         <li><strong>AI assessments</strong>: a score of how well your company fits the customer's offer, with a written reason.</li>
         <li><strong>Emails</strong>: the emails sent to you, your replies, how a reply was categorized (for example “question” or “not interested”), and delivery events such as bounces.</li>
-        <li><strong>Opens and clicks</strong>: only if the customer turned on tracking (off by default; never for emails sent through Gmail).</li>
         <li><strong>Meetings</strong> you book with the customer through their Cal.com link: name, email and time.</li>
         <li><strong>Opt-outs</strong>: if you unsubscribe or ask not to be contacted, your email address and the reason are kept on a do-not-contact list so you are not emailed again.</li>
       </ul>
@@ -125,7 +124,6 @@ export function Privacy() {
           <tr><td><T v={null} /> (AI model provider; currently Google Gemini)</td><td>Writing briefs, scoring companies, drafting and categorizing emails</td><td>Briefs, prospect details, email text</td></tr>
           <tr><td>Serper.dev, Scrape.do</td><td>Web search and loading public web pages</td><td>Search terms and page addresses</td></tr>
           <tr><td>Hunter.io (if enabled)</td><td>Finding work email addresses</td><td>Company domain and prospect name</td></tr>
-          <tr><td>Postmark (if used)</td><td>Sending email from verified domains and invitation emails</td><td>Email content and recipients</td></tr>
           <tr><td>Cal.com (customer's own account)</td><td>Booking notifications</td><td>Meeting details</td></tr>
         </tbody>
       </table>
@@ -280,10 +278,7 @@ export function Cookies() {
           <tr><td className="mono">connecttr-theme</td><td>Local storage</td><td>Remembers light or dark theme</td><td>Until you clear it</td></tr>
         </tbody>
       </table>
-      <p>
-        Emails sent through Connecttr from a verified domain can contain an open-tracking image and tracked links, but only
-        if the sending organization turns tracking on. It is off by default, and Gmail sends never include it.
-      </p>
+      <p>Emails sent through Connecttr contain no tracking image and no tracked links.</p>
       <p>If we ever add optional cookies, we'll ask first and you'll be able to change your choice here.</p>
     </Page>
   );
@@ -330,7 +325,7 @@ export function Security() {
         <li>A Content Security Policy lets the site run only its own scripts and stops other sites from framing it.</li>
         <li>Website addresses given to Connecttr are checked, so it can't be made to open addresses inside our own network.</li>
         <li>Rate limits across the API, stricter on sign-in, AI and public endpoints, and daily limits for each organization.</li>
-        <li>Cold email pauses automatically for an organization whose bounce or spam-complaint rate gets too high.</li>
+        <li>Cold email pauses automatically for an organization whose bounce rate gets too high.</li>
         <li>Unexpected errors alert us; alerts leave out the data that was being processed.</li>
         <li>Incoming webhooks are authenticated (shared secret, HTTP Basic or HMAC signature, depending on the sender).</li>
         <li>Requests that change data must come from Connecttr's own site.</li>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Mail, UserPlus, ShieldAlert, Trash2, Send, RotateCw, X, CheckCircle, AlertCircle } from 'lucide-react';
+import { Users, Mail, UserPlus, ShieldAlert, Trash2, Link2, Copy, X, CheckCircle, AlertCircle } from 'lucide-react';
 import api from '../utils/api'; // Assuming you have an axios wrapper or fetch utility
 import { useAuth } from '../context/AuthContext';
 import OrgControls from './OrgControls';
@@ -14,6 +14,8 @@ export default function OrganizationSettings() {
     const [inviteEmail, setInviteEmail] = useState('');
     const [inviteRole, setInviteRole] = useState('member');
     const [inviting, setInviting] = useState(false);
+
+    const [shared, setShared] = useState(null); // the last invite link: { email, link, copied }
 
     // Feedback State
     const [toast, setToast] = useState(null);
@@ -46,6 +48,13 @@ export default function OrganizationSettings() {
         setTimeout(() => setToast(null), 3000);
     };
 
+    // The link stays on screen too: some browsers refuse to copy
+    const shareLink = async (email, link) => {
+        let copied = false;
+        try { await navigator.clipboard.writeText(link); copied = true; } catch { /* shown instead */ }
+        setShared({ email, link, copied });
+    };
+
     const handleSendInvite = async (e) => {
         e.preventDefault();
         if (!inviteEmail) return;
@@ -54,12 +63,12 @@ export default function OrganizationSettings() {
         try {
             const res = await api.post('/orgs/invites', { email: inviteEmail, role: inviteRole });
             if (res.data.ok) {
-                showToast(`Invite sent to ${inviteEmail}`, 'success');
+                await shareLink(inviteEmail, res.data.invite_link);
                 setInviteEmail('');
                 setInviteRole('member');
                 fetchData(); // Refresh list to show new invite
             } else {
-                showToast(res.data.message || 'Failed to send invite', 'error');
+                showToast(res.data.message || 'Failed to create invite', 'error');
             }
         } catch (error) {
             console.error('Invite error:', error);
@@ -70,15 +79,14 @@ export default function OrganizationSettings() {
         }
     };
 
-    const handleResendInvite = async (inviteId) => {
+    const handleCopyLink = async (invite) => {
         try {
-            showToast('Resending invite...', 'success');
-            await api.post(`/orgs/invites/${inviteId}/resend`);
-            showToast('Invite resent successfully', 'success');
+            const res = await api.post(`/orgs/invites/${invite.id}/link`);
+            await shareLink(invite.email, res.data.invite_link);
             fetchData();
         } catch (error) {
-            showToast('Failed to resend invite', 'error');
-            console.error('Resend error:', error);
+            showToast('Could not get the invite link', 'error');
+            console.error('Invite link error:', error);
         }
     };
 
@@ -88,6 +96,7 @@ export default function OrganizationSettings() {
             showToast('Invite revoked', 'success');
             // Optimistic update
             setInvites(invites.filter(inv => inv.id !== inviteId));
+            setShared(null);
         } catch (error) {
             showToast('Failed to revoke invite', 'error');
             console.error('Revoke error:', error);
@@ -195,7 +204,7 @@ export default function OrganizationSettings() {
                                     <InviteRow
                                         key={invite.id}
                                         invite={invite}
-                                        onResend={handleResendInvite}
+                                        onCopy={handleCopyLink}
                                         onRevoke={handleRevokeInvite}
                                     />
                                 ))}
@@ -217,6 +226,22 @@ export default function OrganizationSettings() {
                             <UserPlus size={18} className="text-royal-amethyst" />
                             <h3>Invite New Member</h3>
                         </div>
+
+                        <p className="text-xs text-soft-violet mb-4 leading-relaxed">
+                            Connecttr doesn't email invites. Create a link, send it yourself, and they join by signing in
+                            with the Google account for that address. Links last 7 days.
+                        </p>
+
+                        {shared && (
+                            <div role="status" className="mb-4 p-3 rounded-lg border border-overlay/10 bg-ink/50">
+                                <p className="text-xs text-mist mb-2">
+                                    {shared.copied ? 'Copied. Send this link to ' : 'Copy this link and send it to '}
+                                    <strong className="break-all">{shared.email}</strong>
+                                </p>
+                                <input readOnly value={shared.link} aria-label="Invite link" onFocus={e => e.target.select()}
+                                    className="w-full bg-ink border border-overlay/10 rounded px-2 py-1.5 text-xs text-mist" />
+                            </div>
+                        )}
 
                         <form onSubmit={handleSendInvite} className="space-y-4 relative z-10">
                             <div>
@@ -250,11 +275,11 @@ export default function OrganizationSettings() {
                                 className="w-full flex items-center justify-center gap-2 bg-royal-amethyst hover:bg-royal-amethyst/80 text-on-primary font-medium py-2 rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {inviting ? (
-                                    <span className="animate-pulse">Sending...</span>
+                                    <span className="animate-pulse">Creating…</span>
                                 ) : (
                                     <>
-                                        <Send size={16} />
-                                        <span>Send Invite</span>
+                                        <Link2 size={16} />
+                                        <span>Create invite link</span>
                                     </>
                                 )}
                             </button>
@@ -350,7 +375,7 @@ const MemberRow = ({ member, currentUser, onRemove, onChangeRole }) => {
     );
 };
 
-const InviteRow = ({ invite, onResend, onRevoke }) => {
+const InviteRow = ({ invite, onCopy, onRevoke }) => {
     const isExpired = new Date(invite.expires_at) < new Date();
 
     return (
@@ -377,13 +402,14 @@ const InviteRow = ({ invite, onResend, onRevoke }) => {
                 </div>
             </div>
 
-            <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="flex items-center gap-2 ">
                 <button
-                    onClick={() => onResend(invite.id)}
+                    onClick={() => onCopy(invite)}
+                    aria-label={`Copy invite link for ${invite.email}`}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-royal-amethyst hover:bg-royal-amethyst/10 rounded-lg transition-colors"
                 >
-                    <RotateCw size={14} />
-                    Resend
+                    <Copy size={14} />
+                    Copy link
                 </button>
                 <button
                     onClick={() => onRevoke(invite.id)}

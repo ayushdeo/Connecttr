@@ -75,3 +75,20 @@ def two_orgs(db):
         "token": token,
         "auth_b": {"Authorization": f"Bearer {token(ub)}"},
     }
+
+
+@pytest.fixture()
+def gmail_sent(db, two_orgs, monkeypatch):
+    """Org A has me@studio.example.com connected. Nothing leaves: what would be sent is
+    recorded here, and message n comes back as id "g-n"."""
+    from app.services import gmail
+    sent = []
+
+    def send(mailbox, **kw):
+        sent.append({"from": mailbox["email"], **kw})
+        n = len(sent)
+        return {"id": f"g-{n}", "thread_id": kw.get("thread_id") or "t-1", "message_id": f"<out{n}@studio.example.com>"}
+    monkeypatch.setattr(gmail, "send", send)
+    db.mailboxes.insert_one({"id": "mbA", "org_id": two_orgs["org_a"], "provider": "gmail", "status": "active",
+                             "email": "me@studio.example.com", "name": "Me"})
+    return sent

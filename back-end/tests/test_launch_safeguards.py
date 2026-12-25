@@ -48,7 +48,33 @@ def test_contact_form_is_rate_limited(client):
     assert codes[:5] == [201] * 5 and codes[5] == 429
 
 
-# ---- outreach rules, subjects, tracking --------------------------------------------
+def test_only_site_admins_read_contact_messages(client, db, two_orgs, monkeypatch):
+    """Owners of an organization are customers: the messages aren't theirs."""
+    from app.core import config
+    client.post("/public/contact", json=GOOD)
+    url = "/site-admin/contact-requests"
+    monkeypatch.setattr(config, "BOOTSTRAP_ADMIN_EMAILS", ["a@example.com"])
+    [row] = client.get(url, headers=two_orgs["auth_a"]).json()
+    assert row["email"] == "maya@studio.example.com" and row["status"] == "new" and "_id" not in row
+    assert row["created_at"].endswith("Z")
+    assert client.get("/auth/me", headers=two_orgs["auth_a"]).json()["user"]["site_admin"] is True
+
+    one = f"{url}/{row['id']}"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=two_orgs["auth_b"]).status_code == 404  # an owner, but of org B
+    assert client.patch(one, headers=two_orgs["auth_b"], json={"status": "done"}).status_code == 404
+    assert client.get("/auth/me", headers=two_orgs["auth_b"]).json()["user"]["site_admin"] is False
+    assert db.contact_requests.find_one({})["status"] == "new"
+
+    assert client.patch(one, headers=two_orgs["auth_a"], json={"status": "done"}).status_code == 200
+    assert db.contact_requests.find_one({})["status"] == "done"
+    assert client.patch(one, headers=two_orgs["auth_a"], json={"status": "x"}).status_code == 422
+    assert client.patch(url + "/nope", headers=two_orgs["auth_a"], json={"status": "done"}).status_code == 404
+    monkeypatch.setattr(config, "BOOTSTRAP_ADMIN_EMAILS", [])
+    assert client.get(url, headers=two_orgs["auth_a"]).status_code == 404
+
+
+# ---- outreach rules, subjects --------------------------------------------
 
 @pytest.fixture()
 def org(db, two_orgs):
@@ -67,22 +93,16 @@ def _send(client, org, subject="Launch photos"):
         "draft": {"subject": subject, "body": "Hi Raj"}})
 
 
-def test_cold_email_waits_for_an_admin_to_accept_the_rules(client, db, org, monkeypatch):
-    from app.api import email_hub
-    sent = []
-    monkeypatch.setattr(email_hub, "send_postmark_email", lambda **kw: sent.append(kw) or {"MessageID": "pm-1"})
+def test_cold_email_waits_for_an_admin_to_accept_the_rules(client, db, org, gmail_sent):
     r = _send(client, org)
     assert r.status_code == 400 and "accept the outreach rules" in r.json()["detail"]
     s = client.put("/outreach/settings", headers=org["auth_a"], json={"accept_outreach_rules": True}).json()
-    assert s["outreach_ack_at"] and s["track_engagement"] is False
+    assert s["outreach_ack_at"]
     assert _send(client, org).status_code == 200
-    # tracking stays off unless turned on
-    assert sent[0]["track"] is False
+    assert len(gmail_sent) == 1
 
 
-def test_first_email_cannot_pretend_to_be_a_reply(client, db, org, monkeypatch):
-    from app.api import email_hub
-    monkeypatch.setattr(email_hub, "send_postmark_email", lambda **kw: {"MessageID": "pm-1"})
+def test_first_email_cannot_pretend_to_be_a_reply(client, db, org, gmail_sent):
     db.outreach_settings.update_one({"org_id": org["a"]}, {"$set": {"outreach_ack_at": datetime(2026, 12, 1)}})
     for subject in ("Re: our call", "FWD: pricing", "Fw: hello", "RE[2]: follow up"):
         r = _send(client, org, subject)
@@ -114,25 +134,13 @@ def test_ai_drafts_lose_a_fake_reply_prefix():
     assert strip_fake_thread("Reaching out about photos") == "Reaching out about photos"
 
 
-def test_postmark_tracking_follows_the_setting(monkeypatch):
-    from app.services import postmark_client as pm
-    seen = []
-
-    class R:
-        status_code = 200
-
-        def json(self):
-            return {"MessageID": "x"}
-
-    monkeypatch.setattr(pm, "POSTMARK_TOKEN", "t")
-    monkeypatch.setattr(pm, "POSTMARK_STREAM", "s")
-    monkeypatch.setattr(pm, "INBOUND_DOMAIN", "in.example.com")
-    monkeypatch.setattr(pm.requests, "post", lambda url, headers, json, timeout: seen.append(json) or R())
-    kw = dict(campaign_id="c", lead_id="l", to_email="t@x.example", from_email="f@x.example", subject="s", text_body="b")
-    pm.send_postmark_email(**kw)
-    pm.send_postmark_email(**kw, track=True)
-    assert (seen[0]["TrackOpens"], seen[0]["TrackLinks"]) == (False, "None")
-    assert (seen[1]["TrackOpens"], seen[1]["TrackLinks"]) == (True, "HtmlAndText")
+def test_an_address_that_is_not_connected_cannot_send(client, db, org):
+    """Being on the sender list isn't enough, and a refusal uses none of the day's allowance."""
+    from app.services import org_limits
+    db.outreach_settings.update_one({"org_id": org["a"]}, {"$set": {"outreach_ack_at": datetime(2026, 12, 1)}})
+    r = _send(client, org)
+    assert r.status_code == 400 and "Connect me@studio.example.com" in r.json()["detail"]
+    assert db.emails.count_documents({}) == 0 and org_limits.used(org["a"], "sends") == 0
 
 
 # ---- cross-site writes -----------------------------------------------------------------

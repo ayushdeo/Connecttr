@@ -12,7 +12,7 @@ import { Privacy, Terms, AcceptableUse, Cookies, Security, Accessibility } from 
 import { NotFound, Forbidden } from "./site/StatusPages";
 import PageArrival from "./site/PageArrival";
 
-const APP_PATHS = ["/dashboard", "/campaigns", "/outreach", "/email-hub", "/emailhub", "/pipeline", "/analytics", "/settings", "/demo"];
+const APP_PATHS = ["/dashboard", "/campaigns", "/outreach", "/email-hub", "/emailhub", "/pipeline", "/analytics", "/settings", "/messages", "/demo"];
 
 export default function App() {
   return (

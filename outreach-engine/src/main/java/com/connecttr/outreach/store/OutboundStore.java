@@ -91,7 +91,7 @@ public class OutboundStore {
             refs.add(thread.inReplyTo());
         }
         if (result.threadId() != null) {
-            f.put("thread_id", result.threadId()); // left out for Postmark: Python's Gmail lookup keys on it
+            f.put("thread_id", result.threadId());
         }
         f.put("rfc_message_id", result.rfcMessageId());
         f.put("references", refs.subList(Math.max(0, refs.size() - 10), refs.size()));
@@ -99,7 +99,7 @@ public class OutboundStore {
         return f;
     }
 
-    /** Thread of the latest earlier step we know the Message-ID of (Gmail or Postmark), or {@link ThreadRef#NONE}. */
+    /** Thread of the latest earlier step we know the Message-ID of or {@link ThreadRef#NONE}. */
     public ThreadRef threadRefFor(OutboundMessage m) {
         if (m.step() <= 1) {
             return ThreadRef.NONE;

@@ -107,7 +107,8 @@ export default function AnalyticsDashboard({ onNavigate }) {
                 <Panel title="Funnel" sub="Leads reaching each stage">
                     {loading ? <Spinner /> : t.found === 0 ? <EmptyState text="Run a campaign to see your funnel." /> : (
                         <div className="space-y-4">
-                            {summary.funnel.map(f => (
+                            {/* opens are no longer tracked: only older data has any */}
+                            {summary.funnel.filter(f => f.stage !== "opened" || f.count > 0).map(f => (
                                 <HBar key={f.stage} label={STAGE_LABEL[f.stage]} value={f.count} max={summary.funnel[0].count || 1}
                                     note={f.stage === "found" ? "" : pctOf(f.count && summary.funnel[0].count ? (100 * f.count / summary.funnel[0].count) : null) + " of found"} />
                             ))}

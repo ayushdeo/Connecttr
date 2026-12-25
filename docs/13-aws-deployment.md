@@ -112,7 +112,7 @@ docker compose -f docker-compose.prod.yml restart api
   to be erased. Before starting the app again, look up `privacy_erase` and `org_deleted`
   rows newer than the backup in the old database's `audit_logs` (or your request inbox)
   and delete those again.
-- **Error alerts.** Set `ALERT_WEBHOOK_URL` (Slack-style) or `ALERT_EMAIL` with Postmark.
+- **Error alerts.** Set `ALERT_WEBHOOK_URL` (Slack-style).
   You hear about new errors in the API, an outreach engine that is failing or has been
   silent for 20 minutes, and a backup that failed or hasn't run for 30 hours; at most once an hour
   for each problem. The API sends these, so it can't report that it is down itself: point
@@ -147,7 +147,7 @@ a customer asks about your infrastructure's availability. The steps are under
 - **Send.** Email Hub sends and the outreach engine's sequence steps go out through
   `users.messages.send` from that mailbox. Step 2 and later go into the same Gmail
   thread (`threadId`, `In-Reply-To`, `References`). Cold emails carry the footer and
-  `List-Unsubscribe` headers, as with Postmark.
+  `List-Unsubscribe` headers.
 - **Replies.** Gmail has no per-message webhook without Pub/Sub, so the engine checks
   every thread it started in the last 30 days, every 5 minutes
   (`OUTREACH_REPLY_POLL_INTERVAL`). A new message from the prospect goes to the API
@@ -160,8 +160,8 @@ a customer asks about your infrastructure's availability. The steps are under
 - **Access revoked.** If the user removes Connecttr in their Google account, the next
   send marks the mailbox *reconnect*; its messages wait (no attempts are used up) until
   someone reconnects it in Settings.
-- **Without a connected mailbox** the engine only logs what it would send. Email Hub
-  can still send through Postmark from a verified domain.
+- **Without a connected mailbox** nothing sends: Email Hub says which address to connect,
+  and sequence messages wait with the reason shown on them.
 
 ## Option A: ECS Fargate (scale path)
 
@@ -183,7 +183,7 @@ ship with the **Deploy to AWS** workflow
               │  ECS Fargate "outreach-engine" (Spring Boot)  no inbound at all  │
               └────────────────────────────────────────────────────────────────┘
                        │ outbound only
-          MongoDB Atlas · Gemini · Serper · Scrape.do · Postmark
+          MongoDB Atlas · Gemini · Serper · Scrape.do · Gmail
   Secrets: SSM Parameter Store (SecureString) → injected by ECS · Logs: CloudWatch
   Deploys: GitHub Actions → OIDC role → ECR push → ECS rolling update (circuit breaker rollback)
 ```
@@ -247,13 +247,12 @@ terraform output
    pushes them to ECR, rolls both services (a failing deploy rolls back on its own), then
    builds the frontend with `REACT_APP_API_BASE=/api`, uploads it and invalidates `index.html`.
 5. **Check.** `<app_url>/api/health` returns `{"status": ...}`; sign in at `<app_url>`.
-   The engine logs `outreach engine: sender=log ...` in CloudWatch (`/ecs/connecttr/outreach-engine`).
+   The engine logs `outreach engine: sender=gmail ...` in CloudWatch (`/ecs/connecttr/outreach-engine`).
 
-Real email sending stays off (`outreach_sender = "log"`) until the sending channel
-(decision 1) is set up; then `terraform apply -var outreach_sender=postmark`.
+Emails only go out from Gmail mailboxes users connect. For a dry run that sends nothing,
+`terraform apply -var outreach_sender=log`.
 
-Non-secret API settings (e.g. `BOOTSTRAP_ADMIN_EMAILS`, `POSTMARK_BROADCAST`,
-`INBOUND_DOMAIN`, `SEARCH_PROVIDER`) go in a `terraform.tfvars` (gitignored):
+Non-secret API settings (e.g. `BOOTSTRAP_ADMIN_EMAILS`, `SEARCH_PROVIDER`) go in a `terraform.tfvars` (gitignored):
 
 ```hcl
 api_environment = {

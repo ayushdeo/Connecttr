@@ -11,6 +11,7 @@ import {
   Moon,
   Send,
   KanbanSquare,
+  MessageSquare,
 } from "lucide-react";
 import Logo from "../Logo";
 import { useAuth } from "../../context/AuthContext";
@@ -72,6 +73,20 @@ const AppSidebar = ({ activePage, setActivePage }) => {
               <Users size={20} />
             </span>
             Organization
+          </button>
+        )}
+
+        {/* contact form messages, only for the people who run Connecttr */}
+        {user?.site_admin && (
+          <button
+            onClick={() => setActivePage("messages")}
+            className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 font-medium text-sm group
+              ${navBtn(activePage === "messages")}`}
+          >
+            <span className={activePage === "messages" ? "text-on-primary" : "text-soft-violet group-hover:text-mist transition-colors"}>
+              <MessageSquare size={20} />
+            </span>
+            Messages
           </button>
         )}
       </nav>

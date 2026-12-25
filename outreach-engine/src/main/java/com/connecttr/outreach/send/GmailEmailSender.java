@@ -15,21 +15,18 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Sends from the user's own Gmail / Google Workspace mailbox when the message's
- * from address is a connected mailbox; anything else goes to {@code fallback}
- * (the dry-run logger by default), so nothing leaves from an address the user
- * didn't connect.
+ * from address is a connected mailbox. Anything else waits, with the reason on the
+ * message, so nothing leaves from an address the user didn't connect.
  */
 public class GmailEmailSender implements EmailSender {
 
     private final GmailClient gmail;
     private final MailboxStore mailboxes;
-    private final EmailSender fallback;
     private final Clock clock;
 
-    public GmailEmailSender(GmailClient gmail, MailboxStore mailboxes, EmailSender fallback, Clock clock) {
+    public GmailEmailSender(GmailClient gmail, MailboxStore mailboxes, Clock clock) {
         this.gmail = gmail;
         this.mailboxes = mailboxes;
-        this.fallback = fallback;
         this.clock = clock;
     }
 
@@ -41,8 +38,12 @@ public class GmailEmailSender implements EmailSender {
     @Override
     public SendResult send(OutboundMessage m, String toEmail, ThreadRef thread) throws SendException {
         Optional<Document> mailbox = mailboxes.find(m.orgId(), m.fromEmail());
-        if (mailbox.isEmpty() || !gmail.configured()) {
-            return fallback.send(m, toEmail, thread);
+        // Hold the message: logging it instead would mark an email as sent that never left
+        if (!gmail.configured()) {
+            throw SendException.needsUser("Gmail sending isn't set up on the server (MAILBOX_TOKEN_KEY and Google client)");
+        }
+        if (mailbox.isEmpty()) {
+            throw SendException.needsUser("connect " + m.fromEmail() + " in Settings → Outreach to send this");
         }
         Document mb = mailbox.get();
         if ("reconnect".equals(mb.getString("status"))) {

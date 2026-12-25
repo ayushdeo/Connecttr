@@ -6,6 +6,7 @@ import CampaignManager from "../screens/CampaignManager";
 import AnalyticsDashboard from "../screens/AnalyticsDashboard";
 import SettingsPanel from "../screens/SettingsPanel";
 import OrganizationSettings from "../screens/OrganizationSettings";
+import ContactMessages from "../screens/ContactMessages";
 import EmailHub from "../screens/EmailHub";
 import Outreach from "../screens/Outreach";
 import Pipeline from "../screens/Pipeline";
@@ -25,6 +26,7 @@ const PAGE_PATHS = {
   analytics: "/analytics",
   settings: "/settings",
   "settings/organization": "/settings/organization",
+  messages: "/messages",
   demo: "/demo",
 };
 const PATH_PAGES = {
@@ -71,6 +73,7 @@ const Shell = () => {
       case "analytics":     return <AnalyticsDashboard onNavigate={setActivePage} />;
       case "settings":      return <SettingsPanel onNavigate={setActivePage} />;
       case "settings/organization": return <OrganizationSettings />;
+      case "messages":      return <ContactMessages />;
       case "demo":          return <DemoSidebar />;
       default:              return <DashboardHome />;
     }

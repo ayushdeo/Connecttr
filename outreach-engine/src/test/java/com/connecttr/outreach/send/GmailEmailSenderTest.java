@@ -49,7 +49,6 @@ class GmailEmailSenderTest {
     private String tokenBody = "{\"access_token\":\"at-1\",\"expires_in\":3600}";
     private int sendStatus = 200;
     private MailboxStore mailboxes;
-    private LogEmailSender fallback;
 
     private final Document mailbox = new Document("id", "mb1").append("org_id", "orgA")
             .append("email", "maya@brightstudio.example.com").append("name", "Maya Chen")
@@ -75,7 +74,6 @@ class GmailEmailSenderTest {
         });
         server.start();
         mailboxes = mock(MailboxStore.class);
-        fallback = new LogEmailSender();
     }
 
     private static void reply(com.sun.net.httpserver.HttpExchange ex, int status, String body) throws IOException {
@@ -94,7 +92,7 @@ class GmailEmailSenderTest {
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         var cfg = new OutreachProperties.Gmail(key, "cid", "csecret", base + "/token", base + "/gmail");
         GmailClient client = new GmailClient(cfg, mailboxes, HttpClient.newHttpClient(), json, clock);
-        return new GmailEmailSender(client, mailboxes, fallback, clock);
+        return new GmailEmailSender(client, mailboxes, clock);
     }
 
     @Test
@@ -139,10 +137,10 @@ class GmailEmailSenderTest {
     }
 
     @Test
-    void addressesWithoutAMailboxAreOnlyLogged() throws Exception {
+    void addressesWithoutAMailboxWait() {
         when(mailboxes.find("orgA", "Maya@BrightStudio.example.com")).thenReturn(Optional.empty());
-        SendResult r = sender(KEY).send(message, "raj@acme.example.com", ThreadRef.NONE);
-        assertThat(r.provider()).isEqualTo("log");
+        assertThatThrownBy(() -> sender(KEY).send(message, "raj@acme.example.com", ThreadRef.NONE))
+                .isInstanceOfSatisfying(SendException.class, e -> assertThat(e.needsUser()).isTrue());
         assertThat(sends).isEmpty();
     }
 
@@ -169,9 +167,10 @@ class GmailEmailSenderTest {
     }
 
     @Test
-    void withoutGmailConfigTheMailboxIsNotUsed() throws Exception {
-        SendResult r = sender("").send(message, "raj@acme.example.com", ThreadRef.NONE);
-        assertThat(r.provider()).isEqualTo("log");
+    void withoutGmailConfigTheMessageWaits() {
+        assertThatThrownBy(() -> sender("").send(message, "raj@acme.example.com", ThreadRef.NONE))
+                .isInstanceOfSatisfying(SendException.class, e -> assertThat(e.needsUser()).isTrue());
+        assertThat(sends).isEmpty();
         verify(mailboxes, never()).markReconnect(org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString());
     }

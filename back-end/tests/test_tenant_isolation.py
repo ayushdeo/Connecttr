@@ -58,19 +58,26 @@ def test_import_cannot_overwrite_other_orgs_lead(client, db, b_data):
     assert db.leads.count_documents({"id": b_data["lead_b"], "org_id": b_data["org_a"]}) == 1
 
 
-def test_manual_send_does_not_reuse_other_orgs_lead(client, db, b_data, monkeypatch):
-    from app.api import email_hub
-    monkeypatch.setattr(email_hub, "send_postmark_email", lambda **kw: {"MessageID": "pm-1"})
+def test_manual_send_does_not_reuse_other_orgs_lead(client, db, b_data, gmail_sent):
     db.outreach_settings.insert_one({"org_id": b_data["org_a"], "outreach_ack_at": __import__("datetime").datetime(2026, 12, 1), "postal_address": "1 Main St",
-                                     "senders": [{"name": "A", "email": "a@example.com"}]})
+                                     "senders": [{"name": "A", "email": "me@studio.example.com"}]})
     r = client.post("/emailhub/send", headers=b_data["auth_a"], json={
-        "lead_id": "", "campaign_id": "default", "from_email": "a@example.com",
+        "lead_id": "", "campaign_id": "default", "from_email": "me@studio.example.com",
         "to_email": "x@corp.example.com", "choice": "A", "draft": {"subject": "s", "body": "b"}})
     assert r.status_code == 200, r.text
     # Org B's lead (same address in their data) is untouched
     assert db.leads.find_one({"id": b_data["lead_b"]})["status"] == "New"
-    sent = db.emails.find_one({"provider_msg_id": "pm-1"})
+    sent = db.emails.find_one({"provider_msg_id": "g-1"})
     assert sent["org_id"] == b_data["org_a"]
+
+
+def test_another_orgs_mailbox_is_never_used(client, db, b_data, gmail_sent):
+    db.outreach_settings.insert_one({"org_id": b_data["org_b"], "outreach_ack_at": __import__("datetime").datetime(2026, 12, 1),
+                                     "postal_address": "1 Main St", "senders": [{"name": "B", "email": "me@studio.example.com"}]})
+    r = client.post("/emailhub/send", headers=b_data["auth_b"], json={
+        "lead_id": b_data["lead_b"], "campaign_id": "cB", "from_email": "me@studio.example.com", "choice": "A",
+        "draft": {"subject": "s", "body": "b"}})
+    assert r.status_code == 400 and "Connect me@studio.example.com" in r.json()["detail"] and gmail_sent == []
 
 
 def test_behavioral_metrics_are_per_org_and_serializable(client, b_data):
@@ -110,3 +117,20 @@ def test_role_change_rejects_unknown_role(client, db, two_orgs):
                                "org_id": two_orgs["org_a"], "is_active": True}).inserted_id
     r = client.patch(f"/orgs/members/{uid}", json={"role": "superadmin"}, headers=two_orgs["auth_a"])
     assert r.status_code == 422
+
+
+def test_invites_give_the_admin_a_link_to_send(client, db, two_orgs):
+    from datetime import datetime, timedelta
+    new = lambda: client.post("/orgs/invites", headers=two_orgs["auth_a"], json={"email": "n@example.com", "role": "member"}).json()  # noqa: E731
+    link = new()["invite_link"]
+    invite = db.org_invites.find_one({"email": "n@example.com"})
+    assert link.endswith(f"/login?invite={invite['token']}")
+    assert new()["invite_link"] == link and db.org_invites.count_documents({}) == 1  # asking twice changes nothing
+
+    again = f"/orgs/invites/{invite['_id']}/link"
+    assert client.post(again, headers=two_orgs["auth_a"]).json()["invite_link"] == link
+    assert client.post(again, headers=two_orgs["auth_b"]).status_code == 404
+    # an expired one is renewed, and its old link stops being the invite's token
+    db.org_invites.update_one({}, {"$set": {"expires_at": datetime.utcnow() - timedelta(days=1)}})
+    assert client.post(again, headers=two_orgs["auth_a"]).json()["invite_link"] != link
+    assert db.org_invites.find_one({})["expires_at"] > datetime.utcnow() + timedelta(days=6)
