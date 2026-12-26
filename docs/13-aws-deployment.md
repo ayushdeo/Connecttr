@@ -2,8 +2,8 @@
 
 Two ways to run Connecttr on AWS. Start with **one Lightsail box**; move to **Fargate**
 when one box is no longer enough. Both use the same Docker images and the same
-MongoDB, so the move is a redeploy, not a rewrite. Nothing has been created on AWS yet:
-this page is the runbook for both.
+MongoDB, so the move is a redeploy, not a rewrite. The Lightsail box exists
+(us-east-2, created 2026-12-25); nothing exists for Fargate. This page is the runbook for both.
 
 | | Lightsail (start here) | Fargate (scale path) |
 |---|---|---|
@@ -52,7 +52,7 @@ session cookies are `SameSite=Lax`.
    ```bash
    cd infra/lightsail
    terraform init
-   terraform apply -var "ssh_public_key=$(cat ../../connecttr-deploy.pub)"
+   terraform apply -var region=us-east-2 -var "ssh_public_key=$(cat ../../connecttr-deploy.pub)"
    ```
    Note the `static_ip` output. Create a DNS A record for your domain pointing at it.
 5. **Google Cloud Console** (the same OAuth client as sign-in):

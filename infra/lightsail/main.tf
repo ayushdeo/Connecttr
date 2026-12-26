@@ -31,6 +31,11 @@ resource "aws_lightsail_instance" "app" {
   bundle_id         = var.bundle_id
   key_pair_name     = aws_lightsail_key_pair.deploy.name
   user_data         = file("${path.module}/user_data.sh")
+
+  # user_data only runs on first boot, and a change to it would replace the server
+  lifecycle {
+    ignore_changes = [user_data]
+  }
 }
 
 resource "aws_lightsail_static_ip" "app" {
@@ -53,18 +58,24 @@ resource "aws_lightsail_instance_public_ports" "app" {
     cidrs     = var.ssh_cidrs
   }
   port_info {
-    protocol  = "tcp"
-    from_port = 80
-    to_port   = 80
+    protocol   = "tcp"
+    from_port  = 80
+    to_port    = 80
+    cidrs      = ["0.0.0.0/0"]
+    ipv6_cidrs = ["::/0"]
   }
   port_info {
-    protocol  = "tcp"
-    from_port = 443
-    to_port   = 443
+    protocol   = "tcp"
+    from_port  = 443
+    to_port    = 443
+    cidrs      = ["0.0.0.0/0"]
+    ipv6_cidrs = ["::/0"]
   }
   port_info {
-    protocol  = "udp"
-    from_port = 443
-    to_port   = 443
+    protocol   = "udp"
+    from_port  = 443
+    to_port    = 443
+    cidrs      = ["0.0.0.0/0"]
+    ipv6_cidrs = ["::/0"]
   }
 }
