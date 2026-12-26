@@ -22,7 +22,22 @@ fi
 
 sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
 sed -i 's/^#\?PermitRootLogin .*/PermitRootLogin no/' /etc/ssh/sshd_config
+cat > /etc/ssh/sshd_config.d/10-connecttr.conf <<'CONF'
+PasswordAuthentication no
+PermitRootLogin no
+AllowUsers ubuntu
+MaxAuthTries 3
+LoginGraceTime 30
+X11Forwarding no
+CONF
+sshd -t
 systemctl reload ssh || true
+
+# Security updates that need a restart get one at 09:00 UTC (about a minute of downtime)
+cat > /etc/apt/apt.conf.d/52connecttr <<'CONF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "09:00";
+CONF
 
 # Keep container logs from filling the disk
 cat > /etc/docker/daemon.json <<'JSON'

@@ -34,12 +34,18 @@ resource "aws_lightsail_instance" "app" {
 
   # user_data only runs on first boot, and a change to it would replace the server
   lifecycle {
-    ignore_changes = [user_data]
+    ignore_changes  = [user_data]
+    prevent_destroy = true
   }
 }
 
 resource "aws_lightsail_static_ip" "app" {
   name = "${var.name}-ip"
+
+  # the domain points here
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_lightsail_static_ip_attachment" "app" {
