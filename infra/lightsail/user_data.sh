@@ -1,7 +1,8 @@
-#!/bin/bash
+#!/bin/sh
 # First boot: Docker + Compose, 2 GB swap (headroom for the JVM), key-only SSH,
 # unattended security updates, and /opt/connecttr for the deploy files.
-set -euo pipefail
+# Lightsail puts its own #!/bin/sh script in front of this one, so only plain sh works here.
+set -eu
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
